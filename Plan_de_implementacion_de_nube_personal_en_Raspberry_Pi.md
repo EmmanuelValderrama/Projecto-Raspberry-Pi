@@ -119,7 +119,7 @@ Muchos operadores residenciales (en Colombia es frecuente) comparten una IP púb
 - **Son distintas**, o la IP WAN del router empieza por `100.64` a `100.127`, `10.`, `172.16` a `172.31` o `192.168`: tienes CGNAT.  
 Si tienes CGNAT tienes dos caminos: (a) llamar a tu operador y pedir una **IP pública** (algunos la dan gratis o con costo adicional), o (b) usar el **Plan B del Anexo A** (Tailscale para el acceso privado y Cloudflare Tunnel para las webs públicas). Con el plan B las Fases 5 y 7 cambian, pero el resto de la guía sirve igual.  
 **0.5 Hoja de datos (anótala antes de seguir)**  
-Rellena esta hoja con tus datos. Algunos solo los tendrás en fases posteriores; la columna «Cómo obtenerlo» indica dónde conseguirlos. Los valores entre paréntesis son ejemplos de la guía, no los tuyos. Guarda una copia en tu gestor de contraseñas.  
+Rellena esta hoja con tus datos. Algunos solo los tendrás en fases posteriores; la columna «Cómo obtenerlo» indica dónde conseguirlos. Los valores entre paréntesis son ejemplos de la guía, no los tuyos. Guarda una copia en tu gestor de contraseñas. Para el inventario completo del proyecto (hardware, servicios, copias y mantenimiento), usa [`HOJA_DE_DATOS.md`](HOJA_DE_DATOS.md).  
   
 |  |  |  |  
 | - | - | - |  
@@ -177,26 +177,91 @@ Desde `raspberrypi.com/software` instala **Raspberry Pi Imager** en tu computado
 - **Zona horaria**: `America/Bogota` y teclado `latam` (o el tuyo).  
 - **Servicios, SSH**: habilitar SSH con contraseña (luego pasaremos a llaves).  
 **4.** Pulsa Escribir y espera. Al terminar, expulsa el SSD de forma segura.  
-   
-   
-   
-   
-Quede por aqui  
-   
-   
-   
-   
-   
+
 **2.3 Primer arranque**  
 **1.** Conecta el SSD a la Pi (puerto USB 3.0 azul) y asegúrate de que el Ethernet está conectado.  
 **2.** Enciende la Pi conectando la fuente.  
 **3.** Espera unos 2 a 3 minutos: el primer arranque expande el sistema y configura el usuario.  
 Si la Pi no arranca desde el SSD: arranca una vez con una microSD con Raspberry Pi OS, ejecuta `sudo raspi-config`, ve a Advanced Options, Boot Order, USB Boot, y vuelve a intentar sin la SD.  
-**2.4 Encontrar la IP de la Pi**  
-En orden de facilidad:  
-- Mira la lista de dispositivos conectados en el panel del router: busca `nube`.  
-- Desde tu computador prueba `ping nube.local`.  
-- En Windows, Mac o Linux: `arp -a` y busca la IP nueva.  
+**2.4 Encontrar la IP de la Pi**
+
+La Pi obtiene su IP por DHCP, así que todavía puede cambiar en cada reinicio. La reserva para que sea siempre la misma se hace en la Fase 3.3. Por ahora solo necesitas descubrir la IP actual y comprobar que responde.
+
+**Método 1: lista de dispositivos del router (el más fiable)**
+
+**1.** Entra al panel del router con la IP y las credenciales de la hoja de datos (0.5).
+
+**2.** Busca una sección llamada «Dispositivos conectados», «Clientes DHCP», «LAN» o «Lista de clientes».
+
+**3.** Localiza el equipo llamado `nube` (el nombre que pusiste en Imager). Si no aparece con ese nombre, compara la **MAC de la Pi** anotada en 0.5: es el dato que no cambia.
+
+**4.** Anota su IP, por ejemplo `192.168.1.50`.
+
+**Método 2: el nombre `nube.local` (mDNS)**
+
+Raspberry Pi OS responde en la red local al nombre que le diste en Imager, terminado en `.local`. Desde el terminal de tu computador:
+
+```bash
+ping nube.local
+```
+
+La salida incluye la IP de la Pi (entre paréntesis o corchetes):
+
+```text
+PING nube.local (192.168.1.50): 56 data bytes
+```
+
+Si responde, esa es la IP que buscas. Si en Imager usaste otro nombre, prueba `TU_NOMBRE.local`.
+
+Si sale «no se pudo encontrar el host» o «could not find host», no es un error grave: algunos Windows y algunas redes no resuelven mDNS. Pasa al método 1 o al 3. `nube.local` solo funciona dentro de la red local; a través de la VPN usa la IP.
+
+**Método 3: tabla ARP o escaneo de la red**
+
+La tabla ARP relaciona las IP con las MAC de los equipos con los que tu computador ya habló.
+
+**1.** Fuerza el descubrimiento con un ping al broadcast de tu red (ajusta la dirección a tu red):
+
+```bash
+ping -c 3 192.168.1.255
+```
+
+En Windows: `ping -n 3 192.168.1.255`.
+
+**2.** Consulta la tabla:
+
+```bash
+arp -a
+```
+
+En Linux también puedes usar `ip neigh`.
+
+**3.** Busca la línea cuya MAC coincida con la de la Pi. La primera columna es su IP.
+
+**Método 4: directamente en la Pi (si tienes monitor y teclado)**
+
+Conecta un monitor por HDMI y un teclado, inicia sesión y ejecuta:
+
+```bash
+hostname -I
+```
+
+La primera dirección que aparece es la IP de la Pi. Es el método más directo y no depende del router ni de mDNS.
+
+**Comprobación y siguientes pasos**
+
+- Desde tu computador, `ping 192.168.1.50` (con tu IP) debe responder.
+- Anota la IP en la hoja de datos (0.5).
+- En la Fase 3.3 crearás la reserva DHCP para que no cambie.
+- Con la IP confirmada, continúa en 2.5 para entrar por SSH.
+
+**Si no encuentras la Pi**
+
+- Revisa que el cable Ethernet esté bien conectado en la Pi y en el router, y que los LEDs del puerto parpadeen.
+- Espera 2 o 3 minutos tras encenderla: el primer arranque es lento.
+- Desactiva la VPN del computador mientras buscas la IP local.
+- Asegúrate de que el computador y la Pi están en la misma red; las redes de invitados suelen aislar los dispositivos.
+- Si nada funciona, usa el método 4 (monitor y teclado).
+
 **2.5 Conectarte por SSH**  
 Desde el terminal de tu computador (en Windows 10/11 abre PowerShell o Windows Terminal; en Mac o Linux, el Terminal):  
 ```  
@@ -226,13 +291,76 @@ sudo timedatectl set-timezone America/Bogota
    
 ```  
 Verás la hora correcta, la temperatura de la CPU, el espacio libre del disco y la RAM.  
-**3.3 IP fija: reserva DHCP en el router**  
-**1.** Averigua la MAC de la Pi: `ip link show eth0` (la que aparece después de `link/ether`).  
-**2.** Entra al panel del router y busca una sección llamada «Reserva DHCP», «DHCP estático», «Address Reservation» o «Asignación de IP» (el nombre cambia según la marca).  
-**3.** Asocia esa MAC con la IP `192.168.1.50` (o la que prefieras, fuera del rango que reparte el router automáticamente si te deja).  
-**4.** Guarda y reinicia la Pi: `sudo reboot`.  
-**5.** Comprueba: `hostname -I` debe mostrar la IP elegida.  
-A partir de ahora, esa es la IP que ponemos en todas las configuraciones.  
+**3.3 IP fija: reserva DHCP en el router**
+
+La Pi necesita una IP que no cambie: el router reenvía los puertos a una IP concreta y las direcciones internas de los servicios la usan. La forma recomendada es una **reserva DHCP**: el router sigue entregando la IP por DHCP, pero siempre la misma a la MAC de la Pi. Así no configuras una IP fija dentro de la Pi y evitas conflictos si algún día cambias de red.
+
+**1. Averigua la MAC de la Pi**
+
+En la Pi, con el cable Ethernet conectado:
+
+```bash
+ip link show eth0
+```
+
+Busca la línea que empieza por `link/ether`. La MAC es el valor siguiente, por ejemplo:
+
+```text
+link/ether dc:a6:32:12:34:56 brd ff:ff:ff:ff:ff:ff
+```
+
+Copia solo `dc:a6:32:12:34:56` y anótala en la hoja de datos (0.5). Si `eth0` no existe, ejecuta `ip link` y usa el nombre de tu interfaz Ethernet (puede ser `end0`). Si usas Wi-Fi (no recomendado), la interfaz es `wlan0`.
+
+**2. Elige la IP**
+
+Usa una dirección de la misma red que el router. Si el router es `192.168.1.1`, una elección habitual es `192.168.1.50`. Debe cumplir:
+
+- Estar dentro de la subred (en una red `/24` como la del ejemplo, los tres primeros números deben coincidir con los del router).
+- No ser la IP del router ni la de otro equipo.
+- Si el router lo permite, estar **fuera del rango DHCP** (el margen de direcciones que reparte automáticamente), para que no se la asigne a otro dispositivo. Si solo permite reservar dentro del rango, la reserva igualmente evita que se repita.
+- No usar la dirección de red (`.0`) ni la de broadcast (`.255`) en una red `/24`, ni la del router.
+
+**3. Crea la reserva en el router**
+
+Entra al panel del router y busca una sección con alguno de estos nombres: «Reserva DHCP», «DHCP estático», «Address Reservation», «Asignación de IP» o «Clientes DHCP». El procedimiento cambia según la marca, pero suele pedir:
+
+- **Dirección MAC**: la que copiaste en el paso 1.
+- **IP**: la que elegiste, por ejemplo `192.168.1.50`.
+- **Nombre o comentario**: `nube` (opcional, para reconocerla).
+- **Estado**: activado.
+
+Guarda y aplica los cambios. Algunos routers piden reiniciar; otros aplican la reserva cuando el dispositivo renueva la conexión.
+
+**4. Renueva la IP y comprueba**
+
+Reinicia la Pi:
+
+```bash
+sudo reboot
+```
+
+Cuando vuelva, entra por SSH y ejecuta:
+
+```bash
+hostname -I
+ip addr show eth0
+```
+
+Debe aparecer la IP reservada. También puedes comprobarlo desde tu computador con `ping 192.168.1.50` y en la lista de clientes del router.
+
+**5. Anota la IP y continúa**
+
+Actualiza la hoja de datos (0.5) con la IP definitiva. A partir de ahora se usa en el reenvío de puertos, en Nginx Proxy Manager y en los archivos `docker-compose.yml`.
+
+**Si algo no funciona**
+
+- **La Pi sigue con otra IP:** comprueba que la MAC esté bien copiada, sin espacios ni caracteres de más. Borra la reserva, reinicia el router y la Pi, y vuelve a crearla.
+- **La IP está ocupada por otro equipo:** elige otra dirección y actualiza la reserva.
+- **Cambiaste de router o de red:** la reserva se queda en el router viejo; vuelve a crearla en el nuevo.
+- **No encuentras la opción:** algunos routers de operador la tienen bloqueada. Como alternativa puedes configurar una IP fija dentro de la Pi, pero es menos flexible; si lo haces, no mantengas también una reserva DHCP para la misma dirección.
+
+**No hagas esto:** no configures una IP fija en la Pi y una reserva DHCP a la vez. Usa solo una de las dos formas; la reserva en el router es la recomendada.
+
 **3.4 Carpetas de trabajo**  
 ```  
 sudo mkdir -p /srv/docker /srv/www  

@@ -40,10 +40,12 @@ Solo se abren los puertos **80, 443 y 51820** (y el 3478 si usarás videollamada
 ```text
 .
 ├── README.md
+├── HOJA_DE_DATOS.md
 └── Plan_de_implementacion_de_nube_personal_en_Raspberry_Pi.md
 ```
 
 - **`README.md`**: esta presentación y resumen del proyecto.
+- **`HOJA_DE_DATOS.md`**: plantilla para anotar hardware, IPs, dominios, servicios, copias y mantenimiento.
 - **`Plan_de_implementacion_de_nube_personal_en_Raspberry_Pi.md`**: guía completa, con comandos, archivos `docker-compose.yml`, comprobaciones y anexos.
 
 ---
@@ -75,12 +77,20 @@ No necesitas experiencia previa como administrador de sistemas: la guía explica
 ## Cómo empezar
 
 1. **Lee la Fase 0** del plan: arquitectura, IP local, dominio, puertos y prueba de CGNAT.
-2. **Completa la hoja de datos** de la sección 0.5 con tus propias direcciones y credenciales.
+2. **Completa la hoja de datos** de la sección 0.5 y amplíala con [`HOJA_DE_DATOS.md`](HOJA_DE_DATOS.md).
 3. **Consigue el hardware** siguiendo la Fase 1.
 4. **Avanza por las fases en orden**, sin saltarte las secciones «Comprobación».
 5. **No expongas paneles de administración a Internet.** Para eso está la VPN.
 
 Los valores como `192.168.1.50`, `minube.duckdns.org` y `TU_USUARIO` son ejemplos: sustitúyelos por los tuyos antes de ejecutar los comandos.
+
+---
+
+## Hoja de datos
+
+[`HOJA_DE_DATOS.md`](HOJA_DE_DATOS.md) es una plantilla para llevar el inventario del proyecto: hardware, red local, reenvío de puertos, dominio, VPN, proxy inverso, servicios, copias de seguridad, seguridad, mantenimiento e incidencias.
+
+> **No guardes contraseñas, tokens ni claves API en ese archivo.** Anota solo dónde están guardadas. Si lo rellenas con datos sensibles, no lo subas a un repositorio público.
 
 ---
 
