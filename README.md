@@ -43,12 +43,14 @@ Solo se abren los puertos **80, 443 y 51820** (y el 3478 si usarás videollamada
 ```text
 .
 ├── README.md
+├── LICENSE
 ├── HOJA_DE_DATOS.md
 ├── cosas para hacer.md
 └── Plan_de_implementacion_de_nube_personal_en_Raspberry_Pi.md
 ```
 
 - **`README.md`**: esta presentación y resumen del proyecto.
+- **`LICENSE`**: licencia MIT, que cubre el contenido y los scripts de este repositorio.
 - **`HOJA_DE_DATOS.md`**: plantilla para anotar hardware, IPs, dominios, servicios, copias y mantenimiento.
 - **`cosas para hacer.md`**: notas y pendientes del proyecto.
 - **`Plan_de_implementacion_de_nube_personal_en_Raspberry_Pi.md`**: guía completa, con comandos, archivos `docker-compose.yml`, comprobaciones y anexos.
@@ -158,11 +160,17 @@ Este es un proyecto personal. Si encuentras un error, quieres proponer una mejor
 
 Si haces un fork, cambia los marcadores de ejemplo (IP, dominio y usuario) por los de tu entorno.
 
+Al enviar una contribución aceptas que se publique bajo la licencia MIT de este repositorio.
+
 ---
 
 ## Licencia
 
-Todavía no hay una licencia definida para este repositorio. Si vas a publicarlo y quieres permitir su reutilización, añade un archivo `LICENSE` con la licencia que elijas. Para documentación suele usarse **CC BY-SA 4.0**; para scripts, **MIT** o **GPL**.
+Este proyecto se publica bajo la **licencia MIT**. Puedes usarlo, copiarlo, modificarlo, distribuirlo y usarlo comercialmente, siempre que conserves el aviso de copyright y el texto de la licencia. Se entrega **sin garantías**.
+
+Consulta [`LICENSE`](LICENSE) para el texto completo.
+
+> Las marcas y nombres de terceros (Raspberry Pi, Nextcloud, Immich, Navidrome, Nginx, Docker, etc.) pertenecen a sus respectivos propietarios. La licencia cubre el contenido de este repositorio, no esos productos ni sus licencias.
 
 ---
 
