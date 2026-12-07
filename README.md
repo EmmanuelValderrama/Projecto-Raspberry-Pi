@@ -16,17 +16,20 @@ La guía está pensada para alguien que nunca ha montado un servidor. Avanza por
 |---|---|---|---|
 | **Nextcloud** | Nube de archivos tipo Google Drive | `https://cloud.minube.duckdns.org` | 8080 |
 | **Immich** | Fotos y videos tipo Google Fotos | `https://fotos.minube.duckdns.org` | 2283 |
+| **Navidrome** | Tu música tipo Spotify (solo tu biblioteca) | `https://musica.minube.duckdns.org` | 4533 |
 | **Nginx Proxy Manager** | Proxy inverso, HTTPS y certificados | `http://192.168.1.50:81` (solo LAN o VPN) | 81 |
 | **PiVPN / WireGuard** | VPN para acceder a tu red desde fuera | UDP 51820 | — |
 | **Webs propias** | Sitios estáticos servidos con Nginx | `https://blog.minube.duckdns.org` | 8081+ |
 | **Code Server** (opcional) | IDE de código en el navegador | `http://192.168.1.50:8443` | 8443 |
+
+Navidrome es una alternativa a Spotify para **tu propia música**: no incluye ni descarga el catálogo de Spotify. Sirve para tu biblioteca de discos comprados, CDs copiados o música con licencia libre.
 
 Arquitectura simplificada:
 
 ```text
 Internet
    │
-   ├── 80/443 TCP ──► Nginx Proxy Manager ──► Nextcloud / Immich / webs
+   ├── 80/443 TCP ──► Nginx Proxy Manager ──► Nextcloud / Immich / Navidrome / webs
    ├── 51820 UDP ───► WireGuard (PiVPN)
    └── 3478 TCP/UDP ─► coturn (opcional, Nextcloud Talk)
 ```
@@ -41,11 +44,13 @@ Solo se abren los puertos **80, 443 y 51820** (y el 3478 si usarás videollamada
 .
 ├── README.md
 ├── HOJA_DE_DATOS.md
+├── cosas para hacer.md
 └── Plan_de_implementacion_de_nube_personal_en_Raspberry_Pi.md
 ```
 
 - **`README.md`**: esta presentación y resumen del proyecto.
 - **`HOJA_DE_DATOS.md`**: plantilla para anotar hardware, IPs, dominios, servicios, copias y mantenimiento.
+- **`cosas para hacer.md`**: notas y pendientes del proyecto.
 - **`Plan_de_implementacion_de_nube_personal_en_Raspberry_Pi.md`**: guía completa, con comandos, archivos `docker-compose.yml`, comprobaciones y anexos.
 
 ---
@@ -58,6 +63,7 @@ Solo se abren los puertos **80, 443 y 51820** (y el 3478 si usarás videollamada
 - Fuente de alimentación oficial (Pi 5: 27 W USB-C; Pi 4: 15 W).
 - Refrigeración: disipador y ventilador o caja con ventilación activa.
 - **SSD** de 256 GB a 1 TB o más, con adaptador USB 3.0 a SATA o carcasa NVMe.
+- **Alternativa para empezar:** una microSD de calidad (16 GB o más) sirve para instalar y probar; pasa al SSD antes de guardar datos. La Fase 2 explica las dos rutas.
 - Cable Ethernet (Cat5e o Cat6).
 - Disco USB externo para copias de seguridad.
 - Opcional: UPS pequeño y microSD de rescate.
@@ -100,7 +106,7 @@ Los valores como `192.168.1.50`, `minube.duckdns.org` y `TU_USUARIO` son ejemplo
 |---|---|
 | **0** | Arquitectura general, IP, dominio, puertos y prueba de CGNAT |
 | **1** | Qué comprar y cómo armar la Raspberry |
-| **2** | Instalación de Raspberry Pi OS en el SSD |
+| **2** | Instalación de Raspberry Pi OS en microSD o SSD USB |
 | **3** | Configuración básica: IP fija, carpetas, SSH con llaves |
 | **4** | Docker, Docker Compose y estructura de carpetas |
 | **5** | DuckDNS y reenvío de puertos en el router |
@@ -108,25 +114,27 @@ Los valores como `192.168.1.50`, `minube.duckdns.org` y `TU_USUARIO` son ejemplo
 | **7** | Proxy inverso con HTTPS (Nginx Proxy Manager) |
 | **8** | Nextcloud: instalación y tutorial |
 | **9** | Immich: instalación y tutorial |
-| **10** | Páginas web propias |
-| **11** | Copias de seguridad con restic (y copia extra en TeraBox) |
-| **12** | Seguridad final: firewall y verificación desde Internet |
-| **13** | Mantenimiento, actualizaciones, UPS y arranque automático |
-| **14** | Problemas frecuentes y cómo diagnosticarlos |
+| **10** | Navidrome: tu música, una alternativa a Spotify |
+| **11** | Páginas web propias |
+| **12** | Copias de seguridad con restic (y copia extra en TeraBox) |
+| **13** | Seguridad final: firewall y verificación desde Internet |
+| **14** | Mantenimiento, actualizaciones, UPS y arranque automático |
+| **15** | Problemas frecuentes y cómo diagnosticarlos |
 | **A** | Plan B si tienes CGNAT (Tailscale + Cloudflare Tunnel) |
 | **B** | Hoja de comandos útiles |
 | **C** | Checklist final |
 | **D** | IA local opcional (Ollama + Open WebUI) |
 | **E** | IDE web opcional con Code Server |
+| **F** | Administración web de Docker con Portainer |
 
 ---
 
 ## Seguridad
 
 - Abre solo **80/TCP, 443/TCP y 51820/UDP** (y 3478 TCP/UDP si usas Nextcloud Talk).
-- **Nunca** reenvíes el 22 (SSH), el 81 (Nginx Proxy Manager), el 8080, el 2283, el 8081+ ni el 8443.
+- **Nunca** reenvíes el 22 (SSH), el 81 (Nginx Proxy Manager), el 8080, el 2283, el 4533, el 8081+ ni el 8443.
 - Usa contraseñas únicas y largas, guardadas en un gestor de contraseñas.
-- Activa la verificación en dos pasos (2FA) en Nextcloud e Immich.
+- Activa la verificación en dos pasos (2FA) en Nextcloud e Immich. Navidrome no tiene 2FA nativo: protégelo con una contraseña fuerte y, si lo publicas, con HTTPS.
 - No guardes secretos, tokens ni contraseñas en Git. Los archivos `.env` viven en el servidor.
 - Mantén el sistema y los contenedores actualizados.
 - Revisa los comandos destructivos antes de ejecutarlos.
@@ -138,6 +146,7 @@ Los valores como `192.168.1.50`, `minube.duckdns.org` y `TU_USUARIO` son ejemplo
 Una sola Raspberry Pi es un único punto de fallo. El plan usa **restic** para copias cifradas y añade una copia remota opcional en TeraBox.
 
 - Guarda la contraseña del repositorio restic **fuera de la Pi**.
+- La copia incluye `/srv/docker`, `/srv/www` y `/srv/musica` (la música de Navidrome).
 - Programa las copias automáticas y revisa los registros.
 - Prueba una restauración de vez en cuando: una copia que nunca has restaurado no es una copia.
 

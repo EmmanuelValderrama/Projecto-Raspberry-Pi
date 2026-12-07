@@ -1,5 +1,5 @@
 **Plan de implementación de una nube personal en una Raspberry Pi**  
-*Nextcloud, Immich, WireGuard, páginas web, proxy inverso, HTTPS, copias de seguridad y servicios opcionales.*  
+*Nextcloud, Immich, Navidrome, WireGuard, páginas web, proxy inverso, HTTPS, copias de seguridad y servicios opcionales.*  
 **DOCUMENTO DE TRABAJO**  
 **Uso previsto:** utilizar este documento como plan de referencia para ejecutar el proyecto por fases con apoyo de un agente de IA.  
 **Regla de ejecución:** avanzar en orden, comprobar cada fase y no dar una tarea por terminada sin verificar su resultado. Las acciones destructivas, los cambios de red y la exposición de servicios a Internet requieren revisión cuidadosa antes de ejecutarse.  
@@ -36,15 +36,16 @@ Convenciones:
      Manager)  
           |  
           | reparte según el nombre  
-    +-----+------------------+--------------------+  
-    v                        v                    v  
-  cloud.minube...        fotos.minube...      blog.minube...  
-  Nextcloud :8080        Immich :2283         Webs (nginx) :8081+  
+   +-----+------------------+--------------------+-------------------+  
+   v                        v                    v                   v  
+  cloud.minube...        fotos.minube...      musica.minube...    blog.minube...  
+  Nextcloud :8080        Immich :2283         Navidrome :4533     Webs (nginx) :8081+  
    
 ```  
 Servicios y direcciones finales:  
 - **Nextcloud** (tu Google Drive): `https://cloud.minube.duckdns.org`, puerto interno 8080.  
 - **Immich** (tu Google Fotos): `https://fotos.minube.duckdns.org`, puerto interno 2283.  
+- **Navidrome** (tu Spotify, solo con tu música): `https://musica.minube.duckdns.org`, puerto interno 4533.  
 - **PiVPN / WireGuard** (tu VPN): UDP 51820.  
 - **Nginx Proxy Manager** (el panel del proxy): `http://192.168.1.50:81`, **solo desde tu red o la VPN**.  
 - **Tus webs**: `https://blog.minube.duckdns.org` (o tu dominio propio), puertos internos 8081 en adelante.  
@@ -52,7 +53,7 @@ Servicios y direcciones finales:
 Principios de seguridad que seguiremos en toda la guía:  
 **1.** Solo se abren 80, 443 y 51820 (y 3478 si quieres videollamadas).  
 **2.** El SSH (22) y los paneles de administración (81 del proxy, etc.) **nunca** se reenvían: solo se usan desde tu red de casa o con la VPN activada.  
-**3.** Contraseñas únicas y verificación en dos pasos (2FA) en Nextcloud e Immich.  
+**3.** Contraseñas únicas y verificación en dos pasos (2FA) en Nextcloud e Immich. Navidrome no tiene 2FA: protégelo con una contraseña fuerte y, si lo publicas, con HTTPS.  
 **4.** Todo se actualiza con regularidad.  
 **5.** Copias de seguridad fuera de la Pi (una Pi sola es un único punto de fallo).  
 **Ruta completa (índice de fases)**  
@@ -66,12 +67,13 @@ Principios de seguridad que seguiremos en toda la guía:
 - **Fase 7**: proxy inverso con HTTPS (Nginx Proxy Manager) y cómo usarlo.  
 - **Fase 8**: Nextcloud: instalación y tutorial de uso.  
 - **Fase 9**: Immich: instalación y tutorial de uso.  
-- **Fase 10**: páginas web propias: instalación y tutorial.  
-- **Fase 11**: copias de seguridad (incluye una copia extra en TeraBox).  
-- **Fase 12**: seguridad final.  
-- **Fase 13**: mantenimiento, actualizaciones, protección contra apagones (UPS) y arranque automático.  
-- **Fase 14**: problemas frecuentes.  
-- **Anexos**: plan B si tienes CGNAT, hoja de comandos, checklist final, una IA local opcional (Anexo D) y un IDE web de código abierto opcional (Anexo E).  
+- **Fase 10**: Navidrome: tu música, una alternativa a Spotify.  
+- **Fase 11**: páginas web propias: instalación y tutorial.  
+- **Fase 12**: copias de seguridad (incluye una copia extra en TeraBox).  
+- **Fase 13**: seguridad final.  
+- **Fase 14**: mantenimiento, actualizaciones, protección contra apagones (UPS) y arranque automático.  
+- **Fase 15**: problemas frecuentes.  
+- **Anexos**: plan B si tienes CGNAT, hoja de comandos, checklist final, una IA local opcional (Anexo D), un IDE web de código abierto opcional (Anexo E) y administración web de Docker con Portainer (Anexo F).  
 **FASE 0: Arquitectura general y preparación**  
 Antes de ejecutar un solo comando, asegúrate de cumplir estos requisitos en tu servidor Linux (Debian/Ubuntu; en la Raspberry usaremos Raspberry Pi OS, que es Debian). Aquí solo entiendes **qué** necesitas y por qué; el «cómo» paso a paso llega en las fases siguientes.  
 **0.1 IP estática local**  
@@ -85,7 +87,7 @@ Redirige estos puertos a la IP local de tu servidor:
 - **80/TCP y 443/TCP**: para el proxy inverso y los certificados SSL. Let's Encrypt usa el 80 para comprobar que el dominio es tuyo.  
 - **51820/UDP**: para el túnel VPN de WireGuard.  
 - **3478/TCP y 3478/UDP** (opcional): solo si usarás videollamadas con Nextcloud Talk (ver Fase 8).  
-Puertos que **NO** debes abrir jamás: 22 (SSH), 81 (panel del proxy), 8080, 2283, 8081, 8443 y similares. Esos solo se usan dentro de tu red o a través de la VPN. El puerto 8443 de Code Server no se reenvía en el router.  
+Puertos que **NO** debes abrir jamás: 22 (SSH), 81 (panel del proxy), 8080, 2283, 4533, 8081, 8443 y similares. Esos solo se usan dentro de tu red o a través de la VPN. El puerto 8443 de Code Server no se reenvía en el router.  
 **Cómo redirigir los puertos, paso a paso**  
 Cada router usa nombres distintos para esta función («Port Forwarding», «Virtual Server», «Redirección de puertos», «NAT», «Servidores virtuales»), pero todos piden los mismos datos: puerto externo, protocolo, IP interna y puerto interno. El procedimiento general es este:  
 **1.** Averigua la IP local definitiva de la Pi (por ejemplo `192.168.1.50`) y asegúrate de que no cambiará: harás la reserva DHCP en la Fase 3. Si todavía no tienes la Pi, puedes volver a este paso en la Fase 5; lo importante es que las reglas apunten a la IP definitiva.  
@@ -129,7 +131,7 @@ Rellena esta hoja con tus datos. Algunos solo los tendrás en fases posteriores;
 | MAC de la Pi |  En la Pi: `ip link show eth0` y copia lo que aparece después de `link/ether` (si usas Wi-Fi, `wlan0`). También aparece en la lista de clientes DHCP del router. La necesitas para la reserva DHCP de la Fase 3.3. |  `________` |  
 | Dominio DuckDNS |  Se crea en la Fase 5.1: entra a `duckdns.org`, inicia sesión con Google o GitHub, escribe el subdominio que quieras y pulsa «add domain» (ejemplo: `minube.duckdns.org`). |  `________` |  
 | Token de DuckDNS |  Aparece en la parte superior de `duckdns.org` cuando inicias sesión. Cópialo al gestor de contraseñas; lo usarás en el script de la Fase 5.2. |  `________` |  
-| Usuario de Linux |  Lo eliges al grabar Raspberry Pi OS con Imager (Fase 2.3, «editar ajustes»): minúsculas, sin espacios ni acentos; evita `pi`, `admin` y `root` (ejemplo: `emmanuel`). |  `________` |  
+| Usuario de Linux |  Lo eliges al grabar Raspberry Pi OS con Imager (Fase 2.2, «editar ajustes»): minúsculas, sin espacios ni acentos; evita `pi`, `admin` y `root` (ejemplo: `emmanuel`). |  `________` |  
 | Usuario y contraseña del router |  Están en la etiqueta del router o te los dio tu operador. Si los cambiaste y no los recuerdas, resetea el router antes de configurar puertos y anota los nuevos. |  `________` |  
 | Gestor de contraseñas |  Instala Bitwarden (en la nube) o KeePassXC (local) en tu computador y celular, crea la bóveda y protege la contraseña maestra con una frase larga. Genera contraseñas con `openssl rand -base64 24`. |  `________` |  
   
@@ -141,13 +143,13 @@ Rellena esta hoja con tus datos. Algunos solo los tendrás en fases posteriores;
 - Entiendo qué puertos se abren y cuáles nunca.  
 **FASE 1: Qué comprar y qué hacer cuando llega la Raspberry**  
 **1.1 Lista de compra**  
-- **Raspberry Pi 5 o Pi 4** con **4 GB de RAM como mínimo**; 8 GB es lo recomendable porque Nextcloud, Immich y su base de datos conviven en la misma máquina.  
+- **Raspberry Pi 5 o Pi 4** con **4 GB de RAM como mínimo**; 8 GB es lo recomendable porque Nextcloud, Immich, Navidrome y sus bases de datos conviven en la misma máquina.  
 - **Fuente de alimentación oficial** (Pi 5: 27 W USB-C; Pi 4: 15 W). Una fuente floja causa reinicios y corrupción de datos, es el error más común.  
 - **Refrigeración**: disipador y ventilador o una caja con ventilación activa (el servidor trabaja 24/7).  
-- **SSD** de 256 GB a 1 TB o más según tus fotos y archivos, más una caja/adaptador **USB 3.0 a SATA** (o una carcasa NVMe a USB si prefieres NVMe; la Pi 5 también admite NVMe con una placa HAT). Evita adaptadores muy baratos.  
+- **SSD** de 256 GB a 1 TB o más según tus fotos, archivos y música, más una caja/adaptador **USB 3.0 a SATA** (o una carcasa NVMe a USB si prefieres NVMe; la Pi 5 también admite NVMe con una placa HAT). Evita adaptadores muy baratos.  
 - **Cable Ethernet** (Cat5e o Cat6). Mejor que el Wi-Fi para un servidor.  
 - **Disco duro USB externo** (1 TB o más) para las copias de seguridad.  
-- Opcional: microSD de 16 GB (solo para rescatar la Pi si algo falla) y un **UPS** pequeño para que un apagón no corrompa el disco (muy recomendable: ver la sección 13.8).  
+- Opcional: microSD de 16 GB (solo para rescatar la Pi si algo falla) y un **UPS** pequeño para que un apagón no corrompa el disco (muy recomendable: ver la sección 14.8).  
 Regla de oro: **los datos viven en el SSD, no en una tarjeta microSD**. Las SD se desgastan y fallan con escrituras constantes.  
 **1.2 Cuando llega la caja: armado paso a paso**  
 **1.** Saca la placa de la bolsa antiestática y sujétala por los bordes.  
@@ -160,29 +162,117 @@ Regla de oro: **los datos viven en el SSD, no en una tarjeta microSD**. Las SD s
 En un lugar ventilado, cerca del router, sin sol directo ni humedad, y sin cubrirla. Un servidor encendido todo el día se calienta; la temperatura sana está por debajo de 70 C.  
 **1.4 Regla para apagar**  
 Nunca desconectes la corriente a lo bruto. Apaga con `sudo shutdown -h now` y espera a que se apaguen las luces. Para reiniciar usa `sudo reboot`.  
-**FASE 2: Instalar el sistema operativo**  
-El sistema se escribe en el SSD con el programa oficial **Raspberry Pi Imager**.  
-**2.1 Descargar el Imager**  
-Desde `raspberrypi.com/software` instala **Raspberry Pi Imager** en tu computador (Windows, Mac o Linux).  
-**2.2 Grabar el sistema en el SSD**  
-**1.** Conecta el SSD (con su adaptador) a tu computador. **Todo lo que tenga se borrará.**  
-**2.** Abre el Imager y elige:  
-- **Dispositivo**: tu modelo (Pi 4 o Pi 5).  
-- **Sistema operativo**: Raspberry Pi OS (other) y luego **Raspberry Pi OS Lite (64-bit)**. Lite no trae escritorio: ahorra RAM y es lo correcto para un servidor.  
-- **Almacenamiento**: el SSD. Revisa dos veces que no sea otro disco.  
-**3.** En la pantalla de personalización (editar ajustes) configura:  
-- **Nombre del equipo**: `nube`.  
-- **Usuario y contraseña**: un usuario tuyo (no uses `pi` ni `admin`) y una contraseña fuerte.  
-- **Wi-Fi**: déjalo vacío, usaremos Ethernet.  
-- **Zona horaria**: `America/Bogota` y teclado `latam` (o el tuyo).  
-- **Servicios, SSH**: habilitar SSH con contraseña (luego pasaremos a llaves).  
-**4.** Pulsa Escribir y espera. Al terminar, expulsa el SSD de forma segura.  
 
-**2.3 Primer arranque**  
-**1.** Conecta el SSD a la Pi (puerto USB 3.0 azul) y asegúrate de que el Ethernet está conectado.  
-**2.** Enciende la Pi conectando la fuente.  
-**3.** Espera unos 2 a 3 minutos: el primer arranque expande el sistema y configura el usuario.  
-Si la Pi no arranca desde el SSD: arranca una vez con una microSD con Raspberry Pi OS, ejecuta `sudo raspi-config`, ve a Advanced Options, Boot Order, USB Boot, y vuelve a intentar sin la SD.  
+**FASE 2: Instalar el sistema operativo**
+
+El sistema se escribe con el programa oficial **Raspberry Pi Imager**. Puedes hacerlo en una **microSD** o en un **SSD conectado por USB**. Las dos rutas se explican completas por separado: elige una y síguela hasta el final.
+
+**Cuál elegir**
+
+| Ruta | Ventajas | Inconvenientes | Cuándo usarla |
+|---|---|---|---|
+| **microSD** | Sencilla y barata; no necesitas adaptador USB. | Más lenta y se desgasta con las escrituras de un servidor 24/7. | Para probar, aprender o si aún no tienes el SSD. |
+| **SSD USB** | Más rápido, duradero y adecuado para Nextcloud, Immich, Navidrome y copias. | Necesitas una caja o adaptador USB 3.0. | Para la nube final; es la opción recomendada. |
+
+En la ruta B se usa un **SSD conectado por USB**. Un pendrive USB normal también puede servir para probar (los pasos son los mismos), pero se desgasta como una microSD; para un servidor encendido todo el día, usa SSD.
+
+La recomendación de la Fase 1 sigue valiendo: **los datos importantes viven en el SSD**. Si empiezas con microSD, úsala para instalar y probar, y pasa al SSD antes de guardar fotos, documentos o bases de datos. Si aún no hay datos, lo más limpio es repetir la ruta B desde cero.
+
+**2.1 Descargar el Imager**
+
+Desde `raspberrypi.com/software` instala **Raspberry Pi Imager** en tu computador (Windows, Mac o Linux). No lo instales en la Pi: se ejecuta en el computador que escribe la tarjeta o el SSD.
+
+**2.2 Grabar el sistema: microSD o SSD USB**
+
+**Ruta A: instalar en microSD**
+
+**1.** Conecta la microSD a tu computador con un lector. **Se borrará todo lo que tenga.** Retira otras tarjetas o discos USB para no confundirte.
+
+**2.** Abre Raspberry Pi Imager.
+
+**3.** En **Dispositivo**, elige tu modelo (Pi 4 o Pi 5).
+
+**4.** En **Sistema operativo**, elige **Raspberry Pi OS (other)** → **Raspberry Pi OS Lite (64-bit)**. Lite no trae escritorio: ahorra RAM y es lo correcto para un servidor.
+
+**5.** En **Almacenamiento**, elige la microSD. Comprueba la capacidad y el nombre; no elijas otro disco.
+
+**6.** Pulsa **Editar ajustes** (o el engranaje) y configura:
+
+- **Nombre del equipo**: `nube`.
+- **Usuario y contraseña**: un usuario tuyo, en minúsculas y sin espacios; no uses `pi`, `admin` ni `root`. Usa una contraseña fuerte.
+- **Wi-Fi**: déjalo vacío; usaremos Ethernet.
+- **Zona horaria**: `America/Bogota` (o la tuya) y teclado `latam` (o el tuyo).
+- **SSH**: activa «Habilitar SSH» con contraseña. En la Fase 3 pasaremos a llaves.
+
+**7.** Pulsa **Escribir** y espera. Si Imager ofrece **Verificar**, acéptalo. Al terminar, expulsa la microSD de forma segura.
+
+**8.** Mete la microSD en la Pi **sin el SSD conectado**, conecta el Ethernet y la fuente. El primer arranque se explica en 2.3.
+
+**Nota sobre la microSD:** usa una tarjeta de calidad, preferiblemente «high endurance» o A2, de 16 GB o más. Las tarjetas corrientes se desgastan con un servidor que escribe logs y bases de datos. Si vas a quedarte con SD, haz copias frecuentes y no la uses para Immich o Nextcloud a largo plazo. Si ya tienes datos en la microSD, haz una copia antes de pasarte al SSD y no la borres hasta comprobar que el SSD arranca.
+
+**Ruta B: instalar en SSD USB (recomendada)**
+
+**1.** Conecta el SSD a tu computador con su caja o adaptador USB 3.0. **Se borrará todo lo que tenga.** Desconecta otros discos USB para evitar elegir el equivocado.
+
+**2.** Abre Raspberry Pi Imager.
+
+**3.** En **Dispositivo**, elige tu modelo (Pi 4 o Pi 5).
+
+**4.** En **Sistema operativo**, elige **Raspberry Pi OS (other)** → **Raspberry Pi OS Lite (64-bit)**.
+
+**5.** En **Almacenamiento**, elige el SSD. Revisa dos veces la capacidad y el modelo: es el paso donde más se borra el disco equivocado.
+
+**6.** Pulsa **Editar ajustes** (o el engranaje) y configura:
+
+- **Nombre del equipo**: `nube`.
+- **Usuario y contraseña**: un usuario tuyo, en minúsculas y sin espacios; no uses `pi`, `admin` ni `root`. Usa una contraseña fuerte.
+- **Wi-Fi**: déjalo vacío; usaremos Ethernet.
+- **Zona horaria**: `America/Bogota` (o la tuya) y teclado `latam` (o el tuyo).
+- **SSH**: activa «Habilitar SSH» con contraseña. En la Fase 3 pasaremos a llaves.
+
+**7.** Pulsa **Escribir** y espera. Si Imager ofrece **Verificar**, acéptalo. Al terminar, expulsa el SSD de forma segura.
+
+**8.** Conecta el SSD al puerto **USB 3.0 azul** de la Pi **sin una microSD insertada**. Evita hubs sin alimentación y adaptadores muy baratos. Conecta el Ethernet y luego la fuente.
+
+**9.** Espera 2-3 minutos y continúa en 2.3.
+
+**Si la Pi no arranca desde el SSD**
+
+La Pi 4 y la Pi 5 pueden arrancar por USB, pero la Pi 4 a veces necesita cambiar el orden de arranque. Si al encender solo ves la pantalla arcoíris o no aparece nada:
+
+**1.** Apaga la Pi.
+
+**2.** Graba Raspberry Pi OS en una microSD con Imager (sirve una instalación normal; solo la usarás para entrar). Necesitas una microSD para este ajuste; si no tienes, consigue una de 8 GB o más.
+
+**3.** Arranca desde la microSD y abre una terminal.
+
+**4.** Ejecuta `sudo raspi-config`.
+
+**5.** Ve a **Advanced Options → Boot Order**. En la Pi 4 elige **USB Boot**; en la Pi 5 la opción puede llamarse **NVMe/USB Boot** o mostrar solo prioridad NVMe/SD.
+
+**6.** Guarda, reinicia, apaga, retira la microSD y deja solo el SSD.
+
+**7.** Enciende de nuevo. Si `raspi-config` no muestra una opción de USB, actualiza el firmware con `sudo rpi-eeprom-update -a`, reinicia y vuelve a intentarlo. En la Pi 5, si no hay microSD insertada, suele arrancar del USB automáticamente.
+
+**8.** En la Pi 5 usa la fuente oficial de 27 W (5 V 5 A): con una fuente de 3 A, el arranque por USB puede quedar deshabilitado.
+
+**2.3 Primer arranque**
+
+**1.** Conecta **solo el medio que elegiste**: la microSD en su ranura o el SSD en un puerto USB 3.0 azul. Deja el otro desconectado para que la Pi no arranque del medio equivocado.
+
+**2.** Conecta el cable Ethernet entre la Pi y el router.
+
+**3.** Conecta la fuente y espera 2-3 minutos. El primer arranque expande el sistema, genera claves y configura el usuario. Puede quedarse en negro o mostrar texto: es normal.
+
+**4.** No apagues la Pi durante el primer arranque. Cuando termine, estará en la red; búscala en 2.4.
+
+**Si no arranca**
+
+- **Con microSD:** comprueba que está bien insertada, vuelve a grabarla y prueba otra tarjeta. Revisa también la fuente de alimentación.
+- **Con SSD:** confirma que está en un puerto USB 3.0 azul y que el adaptador es compatible. Si la Pi 4 no lo detecta, sigue el apartado «Si la Pi no arranca desde el SSD».
+- **Sin monitor:** no pasa nada. Si los LEDs de la placa o del Ethernet parpadean y el router la ve en la lista de clientes, probablemente ya arrancó. Espera unos minutos y pasa a 2.4.
+- **Con monitor:** si ves la pantalla arcoíris, suele ser alimentación insuficiente o medio mal grabado. Revisa la fuente oficial y vuelve a escribir el sistema.
+
 **2.4 Encontrar la IP de la Pi**
 
 La Pi obtiene su IP por DHCP, así que todavía puede cambiar en cada reinicio. La reserva para que sea siempre la misma se hace en la Fase 3.3. Por ahora solo necesitas descubrir la IP actual y comprobar que responde.
@@ -273,6 +363,7 @@ Si `nube.local` no funciona, usa la IP: `ssh TU_USUARIO@192.168.1.50`. La primer
 - Ves un prompt como `TU_USUARIO@nube:~ $`.  
 - `hostname -I` te muestra una IP de tu red.  
 - `cat /etc/os-release` indica Debian.  
+- `findmnt /` muestra el medio de arranque: `mmcblk0p2` si es microSD, `sda2` si es SSD USB o `nvme0n1p2` si es NVMe. Si no coincide con el que elegiste, apaga y retira el otro medio.  
 **FASE 3: Configuración básica del sistema**  
 **3.1 Actualizar todo**  
 ```  
@@ -410,37 +501,138 @@ docker --version
    
 ```  
 Si ves el mensaje «Hello from Docker!», está listo.  
-**4.3 Mini tutorial de Docker (lo que usarás todos los días)**  
-Un **contenedor** es un programa ya empaquetado. Una **imagen** es la plantilla de la que se crea. **Docker Compose** lee un archivo `docker-compose.yml` y levanta todos los contenedores que describe. Cada servicio tendrá su carpeta con su `docker-compose.yml` y, junto a él, una carpeta con sus datos: así, copiando esa carpeta, copias todo.  
-Comandos de Compose (se ejecutan dentro de la carpeta del servicio):  
-```  
-docker compose up -d        # crear e iniciar en segundo plano  
- docker compose ps           # ver estado  
- docker compose logs -f      # ver el registro en vivo (Ctrl+C para salir)  
- docker compose restart      # reiniciar  
- docker compose down         # detener y eliminar contenedores (los datos se conservan)  
- docker compose pull         # descargar versiones nuevas de las imágenes  
-   
-```  
-Comandos generales:  
-```  
-docker ps                   # contenedores en ejecución  
- docker stats                # CPU y RAM de cada contenedor en vivo  
- docker exec -it NOMBRE sh   # abrir una terminal dentro de un contenedor  
- docker system df            # espacio que usa Docker  
- docker image prune -f       # borrar imágenes viejas sin uso  
-   
-```  
-Ideas clave: `restart: unless-stopped` hace que los servicios arranquen solos tras un apagón; los datos persisten porque los guardamos en carpetas del host (por ejemplo `./data`), así borrar un contenedor no borra tus archivos.  
+**4.3 Mini tutorial de Docker (lo que usarás todos los días)**
+
+Un **contenedor** es un programa ya empaquetado y en ejecución. Una **imagen** es la plantilla de la que se crea el contenedor. **Docker Compose** lee un archivo `docker-compose.yml` y crea, configura y arranca todos los servicios que describes en él. Cada servicio del plan tendrá su propia carpeta con su `docker-compose.yml` y sus datos al lado: así, copiar esa carpeta es copiar el servicio completo.
+
+**No ejecutes todos los comandos de esta sección seguidos.** Es una chuleta para consultar durante el resto del plan. Primero entiende qué hace cada uno y luego haz la práctica guiada del final.
+
+**Dos grupos de comandos**
+
+- **Compose** (`docker compose ...`): solo afectan a los servicios del `docker-compose.yml` de la carpeta en la que estás. Debes ejecutarlos dentro de esa carpeta, o indicar el archivo con `-f /ruta/docker-compose.yml`.
+- **Generales** (`docker ...`): funcionan desde cualquier carpeta y afectan a todo Docker.
+
+**Comandos de Compose**
+
+| Comando | Qué hace | Cuándo lo usarás |
+|---|---|---|
+| `docker compose up -d` | Crea y arranca en segundo plano los contenedores del archivo. | Al instalar un servicio o después de cambiar su `docker-compose.yml`. |
+| `docker compose ps` | Muestra el estado de los servicios de esa carpeta. | Para comprobar si están `running` o `restarting`. |
+| `docker compose logs -f` | Muestra los registros en vivo. `Ctrl+C` sale de los logs, pero **no** detiene el servicio. | Cuando un servicio no arranca o da errores. |
+| `docker compose restart` | Reinicia los contenedores sin borrarlos. | Tras cambiar una variable o un archivo de configuración. |
+| `docker compose down` | Detiene y elimina los contenedores y la red de ese archivo. Los datos en carpetas se conservan. | Para desmontar un servicio o rehacerlo. |
+| `docker compose pull` | Descarga la última versión de las imágenes. | Antes de actualizar. Después ejecuta `docker compose up -d`. |
+| `docker compose config` | Comprueba el YAML y muestra la configuración final. | Si `up` falla por un error de sintaxis o indentación. |
+
+Aclaraciones que evitan errores:
+
+- `up -d` **no** actualiza una imagen que ya tienes descargada. Para actualizar de verdad: `docker compose pull` y luego `docker compose up -d`. Si quieres hacerlo en un solo paso: `docker compose up -d --pull always`.
+- `down` no borra los datos que están en carpetas del host (los montajes `./algo:/ruta`). Sí elimina los contenedores y la red. `down -v` sí borra los **volúmenes** (datos que no estén en carpetas del host); no lo uses salvo que quieras borrar esos datos.
+- `restart` no vuelve a leer un `docker-compose.yml` modificado. Para aplicar cambios usa `up -d`.
+- El `-d` significa «en segundo plano». Sin `-d`, los logs ocupan la terminal y el servicio se detiene al cerrarla.
+- En YAML la indentación es con **espacios**, nunca tabuladores. Si hay un error raro, ejecuta `docker compose config`.
+
+**Comandos generales**
+
+| Comando | Qué hace | Cuándo lo usarás |
+|---|---|---|
+| `docker ps` | Lista los contenedores en ejecución. | Para ver qué está activo y con qué nombres. |
+| `docker ps -a` | Lista también los detenidos. | Para averiguar por qué un contenedor desapareció o se reinicia. |
+| `docker stats` | Muestra CPU, RAM y red de cada contenedor en vivo. `Ctrl+C` sale. | Para detectar un servicio que consume demasiado. |
+| `docker logs NOMBRE` | Muestra los logs de un contenedor concreto. | Cuando conoces el nombre y no estás en su carpeta. |
+| `docker exec -it NOMBRE sh` | Abre una terminal dentro del contenedor. Escribe `exit` para salir. | Para inspeccionar archivos o probar una conexión. |
+| `docker system df` | Muestra cuánto espacio usan imágenes, contenedores y volúmenes. | Cuando el SSD empiece a llenarse. |
+| `docker image prune -f` | Borra imágenes huérfanas (las que ya no tienen etiqueta). No toca los datos ni los volúmenes. | Para liberar espacio con seguridad. |
+
+No uses `docker system prune -a` a la ligera: borra contenedores detenidos, redes e imágenes que no estén en uso. Puede ser útil, pero revisa antes qué va a eliminar.
+
+**Práctica guiada (5 minutos)**
+
+Vas a crear un servicio de prueba, verlo funcionar y destruirlo. No afecta a nada de `/srv`.
+
+**1.** Crea una carpeta temporal y el archivo:
+
+```bash
+mkdir -p ~/docker-test && cd ~/docker-test
+nano docker-compose.yml
+```
+
+**2.** Pega este contenido:
+
+```yaml
+services:
+  web:
+    image: nginx:alpine
+    container_name: prueba-nginx
+    ports:
+      - "8089:80"
+    restart: unless-stopped
+```
+
+**3.** Levántalo y comprueba el estado:
+
+```bash
+docker compose up -d
+docker compose ps
+```
+
+Debe aparecer `prueba-nginx` como `running`.
+
+**4.** Abre la página de prueba:
+
+```bash
+curl http://localhost:8089
+```
+
+Verás el HTML de bienvenida de Nginx. Si el puerto 8089 está ocupado, cambia `"8089:80"` por otro, por ejemplo `"8099:80"`.
+
+**5.** Mira los logs sin quedarte bloqueado:
+
+```bash
+docker compose logs --tail=20
+```
+
+**6.** Entra al contenedor, mira un archivo y sal:
+
+```bash
+docker exec -it prueba-nginx sh
+ls /usr/share/nginx/html
+exit
+```
+
+**7.** Reinícialo y luego desmóntalo:
+
+```bash
+docker compose restart
+docker compose down
+docker ps -a
+```
+
+Tras `down`, `prueba-nginx` ya no debe aparecer. Borra la carpeta de prueba:
+
+```bash
+cd ~ && rm -rf ~/docker-test
+```
+
+**Ideas clave para el resto del plan**
+
+- `restart: unless-stopped` hace que el servicio arranque solo cuando enciendas la Pi, salvo que lo hayas detenido a propósito.
+- Los datos importantes se guardan en carpetas del host mediante montajes como `./data:/config`. Por eso borrar y recrear un contenedor no borra tus archivos.
+- Cada servicio vive en su carpeta dentro de `/srv/docker`. Entra en ella antes de ejecutar comandos de Compose.
+- Si un contenedor se reinicia en bucle, mira `docker compose logs --tail=100` y `docker compose config` antes de tocar nada.
+- Los nombres de contenedor (`container_name`) son los que usarás en `docker exec` y en los diagnósticos.
+
 **4.4 Estructura de carpetas que vamos a crear**  
 ```  
 /srv/docker/  
    npm/          proxy inverso (Fase 7)  
    nextcloud/    tu Drive (Fase 8)  
    immich/       tus fotos (Fase 9)  
-   web/          contenedores de tus webs (Fase 10)  
+   navidrome/     tu música (Fase 10)  
+   web/          contenedores de tus webs (Fase 11)  
    code-server/  IDE web de código abierto (Anexo E)  
  /srv/www/       archivos HTML de tus webs  
+ /srv/musica/    tu biblioteca de música  
    
 ```  
 **Comprobación de la Fase 4**  
@@ -452,37 +644,112 @@ Ideas clave: `restart: unless-stopped` hace que los servicios arranquen solos tr
 **2.** En el campo «sub domain» escribe el nombre que quieras (por ejemplo `minube`) y pulsa «add domain». Obtienes `minube.duckdns.org`.  
 **3.** Copia tu **token** (aparece arriba en la página) y guárdalo en tu gestor de contraseñas.  
 Desde ya, `cloud.minube.duckdns.org`, `fotos.minube.duckdns.org` y cualquier otro subdominio de tu nombre apuntan a la misma IP. No tienes que crear nada más.  
-**5.2 Script que mantiene la IP actualizada**  
-En la Pi:  
-```  
-mkdir -p ~/duckdns && cd ~/duckdns  
- nano duck.sh  
-   
-```  
-Pega esta única línea (cambia `minube` por tu nombre, solo el nombre sin `.duckdns.org`, y `TU_TOKEN` por tu token):  
-```  
-echo url='https://www.duckdns.org/update?domains=minube&token=TU_TOKEN&ip=' | curl -k -o ~/duckdns/duck.log -K -  
-   
-```  
-Guarda en nano con Ctrl+O, Enter, y sal con Ctrl+X. Luego:  
-```  
-chmod 700 duck.sh  
- ./duck.sh  
- cat duck.log  
-   
-```  
-El archivo debe decir `OK`. Si dice `KO`, revisa el nombre y el token.  
-**5.3 Ejecutarlo automáticamente cada 5 minutos**  
-```  
-crontab -e  
-   
-```  
-Si te pregunta el editor, elige nano. Añade al final:  
-```  
-*/5 * * * * ~/duckdns/duck.sh >/dev/null 2>&1  
-   
-```  
-Guarda y comprueba con `crontab -l`.  
+**5.2 Script que mantiene la IP actualizada**
+
+En la Pi, crea la carpeta y abre el archivo:
+
+```bash
+mkdir -p ~/duckdns && cd ~/duckdns
+nano duck.sh
+```
+
+Pega estas dos líneas (cambia `minube` por tu nombre, solo el nombre sin `.duckdns.org`, y `TU_TOKEN` por tu token):
+
+```bash
+#!/bin/bash
+echo url="https://www.duckdns.org/update?domains=minube&token=TU_TOKEN&ip=" | curl -k -o ~/duckdns/duck.log -K -
+```
+
+La primera línea (`#!/bin/bash`) le dice a cron con qué programa ejecutar el script. La segunda es la actualización propiamente dicha.
+
+Guarda en nano con `Ctrl+O`, Enter y `Ctrl+X`. Luego haz el script ejecutable, ejecútalo una vez y revisa el resultado:
+
+```bash
+chmod 700 duck.sh
+./duck.sh
+cat duck.log
+```
+
+El archivo debe decir `OK`. Si dice `KO`, revisa el nombre y el token.
+
+**5.3 Ejecutarlo automáticamente cada 5 minutos**
+
+DuckDNS solo actualiza tu IP cuando alguien se la envía. El script `duck.sh` hace ese trabajo una vez; el **cron** lo repite cada 5 minutos para que, si tu IP pública cambia, el dominio se actualice solo.
+
+**1. Abre tu crontab**
+
+```bash
+crontab -e
+```
+
+La primera vez te preguntará qué editor usar. Elige **nano** (suele ser la opción 1). Si se abre `vi` por error, pulsa `Esc`, escribe `:q!` y Enter; luego ejecuta `EDITOR=nano crontab -e`.
+
+**2. Añade la tarea al final**
+
+Averigua la ruta absoluta de tu carpeta personal:
+
+```bash
+echo $HOME
+```
+
+Supongamos que devuelve `/home/pi`. Añade esta línea al final del archivo, sustituyendo `TU_USUARIO` por tu usuario real:
+
+```text
+*/5 * * * * /home/TU_USUARIO/duckdns/duck.sh >/dev/null 2>&1
+```
+
+Los cinco primeros campos son minuto, hora, día del mes, mes y día de la semana. `*/5` en el campo de los minutos significa «cada 5 minutos». La ruta debe ser **absoluta**; no uses `~` ni rutas relativas, porque cron no se ejecuta desde tu carpeta.
+
+**3. Guarda y comprueba que quedó escrita**
+
+En nano: `Ctrl+O`, Enter para confirmar y `Ctrl+X` para salir. Al salir, cron instala el archivo. Si hay un error de sintaxis, te avisa.
+
+Comprueba que la línea está ahí:
+
+```bash
+crontab -l
+```
+
+Debe aparecer tu tarea. Esto confirma que está guardada, pero **todavía no confirma que se haya ejecutado**.
+
+**4. Comprueba que se ejecuta de verdad**
+
+El script escribe `duck.log` cada vez que corre. Compara la hora del archivo con la hora actual:
+
+```bash
+date
+ls -l ~/duckdns/duck.log
+```
+
+Espera 5 o 6 minutos y repite. La hora de modificación de `duck.log` debe haber cambiado. Si el archivo aún no existe, espera la primera ejecución; se creará entonces. También puedes ver el contenido:
+
+```bash
+cat ~/duckdns/duck.log
+```
+
+Debe decir `OK`. Si quieres probar el script sin esperar, ejecútalo a mano:
+
+```bash
+~/duckdns/duck.sh
+cat ~/duckdns/duck.log
+```
+
+**5. Si no se ejecuta**
+
+- **`crontab -l` no muestra la línea:** no se guardó, o la guardaste con `sudo` en el crontab de otro usuario. Ejecuta `crontab -e` sin `sudo`, con tu usuario normal.
+- **La ruta no existe:** comprueba con `ls -l /home/TU_USUARIO/duckdns/duck.sh`. Debe aparecer el archivo. Si tu usuario no es `pi`, usa el que devolvió `echo $HOME`.
+- **El script no es ejecutable:** `chmod 700 ~/duckdns/duck.sh`.
+- **El archivo tiene saltos de línea de Windows:** `sed -i 's/\r$//' ~/duckdns/duck.sh`.
+- **El servicio cron está parado:** `systemctl status cron` debe decir `active (running)`. Si no, `sudo systemctl enable --now cron`.
+- **Quieres ver los errores:** cambia temporalmente `>/dev/null 2>&1` por `>> /home/TU_USUARIO/duckdns/cron.log 2>&1`, guarda y revisa ese archivo con `cat`. Así verás qué falla. Cuando termines, vuelve a dejar `>/dev/null 2>&1`.
+- **DuckDNS responde `KO`:** el nombre o el token están mal. Ejecuta el script a mano y revisa `duck.log`; corrige `minube` o `TU_TOKEN` en `duck.sh`.
+
+**6. Entiende qué significa `>/dev/null 2>&1`**
+
+Envía la salida normal y los errores a la basura. Es lo normal en una tarea que se repite cada 5 minutos: evita que cron te llene el correo. No afecta al archivo `duck.log`, que lo escribe el propio script. Si algo falla, usa el truco del punto 5 para ver los errores.
+
+No hace falta reiniciar nada: el cron recoge el cambio al guardar. La tarea se ejecutará en el siguiente múltiplo de 5 minutos (por ejemplo, si son las 10:03, a las 10:05).
+
 **5.4 Verificar que el nombre apunta a tu IP**  
 ```  
 curl ifconfig.me ; echo  
@@ -491,19 +758,124 @@ curl ifconfig.me ; echo
    
 ```  
 La primera línea es tu IP pública; las otras dos deben mostrar **esa misma IP**.  
-**5.5 Reenvío de puertos en el router**  
-Entra al panel del router y busca «Reenvío de puertos», «Port Forwarding», «Virtual Server» o «NAT» (el nombre depende de la marca). Crea estas reglas, todas hacia la IP de la Pi (`192.168.1.50`):  
-- **HTTP**: puerto externo 80, puerto interno 80, protocolo TCP.  
-- **HTTPS**: puerto externo 443, puerto interno 443, protocolo TCP.  
-- **WireGuard**: puerto externo 51820, puerto interno 51820, protocolo **UDP**.  
-- **Nextcloud Talk (opcional)**: puerto 3478, protocolos TCP y UDP.  
-Buenas prácticas: no uses la función «DMZ» (expone todo el equipo), no abras el 22 ni el 81, y guarda/aplica los cambios (algunos routers reinician).  
-Nota sobre el «hairpin NAT»: algunos routers no permiten que, estando dentro de casa, abras `https://cloud.minube.duckdns.org` (el router no «da la vuelta»). Si te pasa, desde casa usa la IP local, o activa la opción «NAT loopback / NAT reflection» si tu router la tiene.  
+**5.5 Reenvío de puertos en el router**
+
+El reenvío de puertos es lo que permite que Internet llegue a tu Pi. Solo abriremos lo mínimo: **80/TCP** y **443/TCP** para el proxy inverso y **51820/UDP** para WireGuard. Todo lo demás (SSH, paneles, bases de datos, Nextcloud, Immich, Navidrome) queda cerrado y solo se alcanza desde la red local o por la VPN.
+
+**Antes de empezar**
+
+- La Pi debe tener ya su **reserva DHCP** (Fase 3.3) y una IP conocida, por ejemplo `192.168.1.50`. Si la IP cambia, las reglas dejan de funcionar.
+- Debes haber hecho la **prueba de CGNAT** (0.4). Si tu operador usa CGNAT, el reenvío no funcionará: pasa al Anexo A.
+- Ten a mano el usuario y la contraseña del router (hoja de datos, 0.5).
+- Comprueba que el router no está usando los puertos 80 o 443 para su propio panel remoto. Si es así, cámbialo o desactívalo; si no puedes, tendrás que usar el desafío DNS de Let's Encrypt (7.8) y renunciar al 80.
+
+**Qué te va a pedir el router**
+
+| Campo (puede llamarse...) | Qué poner |
+|---|---|
+| Nombre / Servicio | `HTTP-nube`, `HTTPS-nube`, `WireGuard-nube` |
+| Puerto externo / WAN / Servicio | 80, 443 o 51820, según la regla |
+| Puerto interno / LAN / Local | El mismo: 80, 443 o 51820 |
+| IP interna / Destino / Servidor | `192.168.1.50` (tu IP reservada) |
+| Protocolo | TCP para 80 y 443; UDP para 51820; TCP y UDP para 3478 |
+| Origen / Source | Cualquiera (`Any`), si te lo pregunta |
+| Estado | Activado / Enabled |
+
+**Las reglas que debes crear**
+
+| Nombre | Puerto externo | Protocolo | IP interna | Puerto interno | Para qué |
+|---|---|---|---|---|---|
+| HTTP | 80 | TCP | 192.168.1.50 | 80 | Validar el dominio y redirigir a HTTPS |
+| HTTPS | 443 | TCP | 192.168.1.50 | 443 | Tus servicios con candado |
+| WireGuard | 51820 | UDP | 192.168.1.50 | 51820 | VPN |
+| Nextcloud Talk (opcional) | 3478 | TCP y UDP | 192.168.1.50 | 3478 | Videollamadas |
+
+Si tu router no permite elegir TCP y UDP en la misma regla, crea dos reglas para el 3478.
+
+**Paso a paso**
+
+**1.** Entra al panel del router desde un equipo de tu red. La dirección suele ser `192.168.1.1` o `192.168.0.1`.
+
+**2.** Busca la sección de reenvío. Los nombres cambian: «Port Forwarding», «Reenvío de puertos», «Virtual Server», «Servidores virtuales», «NAT» o «Redirección de puertos». No es lo mismo que «Port Triggering» (disparo de puertos), que no sirve para este caso.
+
+**3.** Crea la regla **HTTP**: nombre, puerto externo 80, IP interna `192.168.1.50`, puerto interno 80, protocolo TCP, origen cualquiera, activada.
+
+**4.** Repite con **HTTPS** (443/TCP) y **WireGuard** (51820/UDP). Si vas a usar Talk, añade el 3478.
+
+**5.** Guarda y aplica. Algunos routers piden reiniciar; espera a que vuelva y entra de nuevo.
+
+**6.** Verifica que las cuatro reglas (o tres, si no usas Talk) aparecen **activadas** y apuntan a la IP correcta. Si el router permite ver un resumen, compruébalo ahí.
+
+**7.** Anota las reglas en [`HOJA_DE_DATOS.md`](HOJA_DE_DATOS.md), sección 2.1, con fecha. Si algún día cambias de router, te ahorrará reconstruirlas de memoria.
+
+**Cómo comprobar que funciona (y por qué ahora puede fallar)**
+
+En esta fase todavía no hay ningún servicio escuchando en los puertos 80 y 443: Nginx Proxy Manager se instala en la Fase 7. Por eso, si pruebas ahora desde Internet, es normal que la conexión falle o dé timeout. No significa que hayas hecho algo mal.
+
+Lo que sí puedes comprobar ahora:
+
+```bash
+# La Pi responde en la red local
+ping -c 3 192.168.1.50
+
+# Nadie escucha todavía en 80/443 (salvo que ya hayas instalado NPM)
+sudo ss -tlnp | grep -E ':80|:443'
+```
+
+Cuando termines la **Fase 6**, prueba la VPN desde **datos móviles** (no desde el Wi-Fi de casa): conecta el cliente WireGuard y comprueba que `sudo wg show` en la Pi muestra un handshake reciente. Cuando termines la **Fase 7**, prueba `https://cloud.minube.duckdns.org` también desde datos móviles. Ahí sí debe abrir con candado.
+
+No pruebes desde un equipo conectado a tu propia red: muchos routers no permiten «NAT loopback» y el fallo sería una falsa alarma.
+
+**Si desde fuera no abre**
+
+- **¿La IP pública del router coincide con la que ves en `ifconfig.me`?** Si no, tienes CGNAT o doble NAT. Revisa 0.4 y el Anexo A.
+- **¿La regla apunta a la IP correcta?** Si la Pi cambió de IP, la regla queda huérfana. Confirma con `hostname -I` y con la reserva DHCP.
+- **¿El protocolo es el correcto?** WireGuard es **UDP**, no TCP. Es el error más común.
+- **¿El puerto 80 o 443 ya está ocupado por otra regla?** Un puerto externo solo puede apuntar a un equipo. Borra o desactiva la regla vieja.
+- **¿El operador bloquea el 80?** Algunos lo hacen. En ese caso, el desafío HTTP de Let's Encrypt fallará; usa el desafío DNS (7.8) y conserva el 443 para HTTPS.
+- **¿El router tiene un firewall propio?** Algunos piden abrir el puerto también en «Firewall» o «Security». Si existe esa opción, crea la regla allí.
+- **¿Reiniciaste el router y se perdieron las reglas?** Vuelve a aplicarlas y guarda la configuración; algunos modelos necesitan exportar la configuración para que persista.
+- **¿Estás probando desde dentro de casa?** Es el caso típico de hairpin NAT. Usa datos móviles o la IP local.
+
+**Hairpin NAT o NAT loopback**
+
+Desde dentro de tu red, es posible que `https://cloud.minube.duckdns.org` no abra aunque el reenvío esté bien: el router no sabe «dar la vuelta» y volver a entrar por el 443. Soluciones:
+
+- Prueba desde datos móviles.
+- Desde casa, usa `http://192.168.1.50:8080` (Nextcloud) o la IP local que corresponda.
+- Si tu router tiene una opción «NAT loopback», «NAT reflection» o «Hairpin NAT», actívala.
+
+**Doble NAT y CGNAT**
+
+- **Doble NAT:** hay dos routers en cadena (por ejemplo, el módem del operador y tu router). Debes reenviar los puertos en los dos, o poner el primero en **modo puente** para que solo mande el segundo. Si no, el tráfico se queda en el primer router.
+- **CGNAT:** tu router no tiene una IP pública real, sino una dirección privada compartida. Ningún reenvío funcionará. El Anexo A explica las alternativas (Cloudflare Tunnel o Tailscale).
+
+**Seguridad**
+
+- Abre **solo** 80/TCP, 443/TCP y 51820/UDP. Si usas Talk, añade 3478/TCP y 3478/UDP.
+- **Nunca** reenvíes 22 (SSH), 81 (panel de NPM), 8080 (Nextcloud), 2283 (Immich), 8081 (webs) ni 8443 (Code Server). Esos servicios se usan por la VPN o desde la red local.
+- No pongas la Pi en la **DMZ**. La DMZ abre todos los puertos del equipo.
+- No actives **UPnP** para que las aplicaciones abran puertos solas. Las reglas deben ser manuales y conocidas.
+- Cambia la contraseña por defecto del router y desactiva la administración remota desde Internet si no la usas.
+- Mantén el firmware del router actualizado.
+
+**Lista de comprobación de 5.5**
+
+- [ ] 80/TCP apunta a `192.168.1.50:80`.
+- [ ] 443/TCP apunta a `192.168.1.50:443`.
+- [ ] 51820/UDP apunta a `192.168.1.50:51820`.
+- [ ] 3478/TCP y UDP solo si usarás Nextcloud Talk.
+- [ ] No hay reglas para 22, 81, 8080, 2283, 4533, 8081 ni 8443.
+- [ ] DMZ y UPnP desactivados.
+- [ ] Reglas anotadas en la hoja de datos.
+- [ ] Prueba real pendiente para la Fase 7 (o para la Fase 6 en el caso de WireGuard).
+
 **Comprobación de la Fase 5**  
 - `cat ~/duckdns/duck.log` dice `OK`.  
+- `crontab -l` muestra la tarea de DuckDNS y `duck.log` se actualiza cada 5 minutos.  
 - `getent hosts cloud.minube.duckdns.org` devuelve tu IP pública.  
-- Las reglas de reenvío existen y apuntan a la IP correcta.  
-- La prueba real de los puertos se hace en la Fase 7, cuando haya algo escuchando.  
+- Las reglas de reenvío existen, están activadas y apuntan a la IP correcta.  
+- La prueba real de 80/443 se hace en la Fase 7; la de WireGuard, en la Fase 6.  
 **FASE 6: VPN con PiVPN (WireGuard)**  
 **6.1 Para qué sirve**  
 La VPN te permite, desde cualquier lugar, entrar a tu red de casa como si estuvieras allí: administrar la Pi por SSH, abrir el panel del proxy (puerto 81), o usar tus servicios en una red Wi-Fi pública con el tráfico cifrado. **PiVPN** es un instalador guiado que configura WireGuard (rápido y liviano) en pocos minutos.  
@@ -946,12 +1318,36 @@ Abre `https://fotos.minube.duckdns.org`.
 **1.** En `takeout.google.com` elige solo «Google Fotos» y descarga los archivos ZIP (pueden ser varios).  
 **2.** En Immich: **Configuración de la cuenta → Claves API → Nueva clave**, y copia la clave.  
 **3.** En **tu computador** (no en la Pi) instala la herramienta de código abierto **immich-go** (`github.com/simulot/immich-go`), que une cada foto con su archivo de metadatos del Takeout y conserva fechas, lugares y álbumes.  
-**4.** Ejecuta algo como esto (la sintaxis cambia entre versiones, confirma en su README):  
-```  
-immich-go upload from-google-photos --server=https://fotos.minube.duckdns.org --api-key=TU_CLAVE takeout-*.zip  
-   
-```  
-Si no usas immich-go, puedes arrastrar las carpetas directamente a la web de Immich, pero perderás parte de las fechas y los álbumes.  
+**4.** Antes de ejecutar la importación, **pide a tu agente de IA que consulte el README de immich-go** en `https://github.com/simulot/immich-go`. La sintaxis cambia entre versiones y un comando copiado de un tutorial antiguo puede fallar o subir las fotos sin metadatos. Si el agente no tiene acceso a Internet, debe pedirte que le pegues el README (o el enlace) y confirmar la sintaxis de la versión que tienes instalada; no debe inventar los parámetros. No confundas este README con el de este proyecto: aquí hace falta el de **immich-go**.
+
+**Instrucción para el agente:** si estás ayudando con este paso, pide al usuario el README de immich-go (o el enlace) y confirma la sintaxis de la versión instalada antes de proponer el comando. No supongas la versión ni inventes parámetros.
+
+Comprueba la versión y la ayuda integrada:
+
+```bash
+immich-go --version
+immich-go upload from-google-photos --help
+```
+
+Con la sintaxis confirmada para tu versión, ejecuta desde la carpeta donde están los ZIP:
+
+```bash
+immich-go upload from-google-photos \
+  --server=https://fotos.minube.duckdns.org \
+  --api-key=TU_CLAVE \
+  takeout-*.zip
+```
+
+- Sustituye `TU_CLAVE` por la clave del paso 2. No la pegues en capturas ni en chats públicos.
+- Si el comando pide confirmación, lee qué va a subir antes de aceptar.
+- La primera importación puede tardar horas; deja el computador encendido y con buena conexión. Verás el progreso y un resumen al final.
+- Si se interrumpe, vuelve a ejecutarlo: Immich compara las huellas de los archivos y no debería duplicar las fotos ya subidas. Si tienes dudas, prueba primero con un ZIP pequeño.
+- Si falla con `401` o `403`, la clave API es incorrecta o caducó: crea otra en Immich.
+- Si falla con un error de conexión, comprueba el nombre del servidor y que `https://fotos.minube.duckdns.org` abra con candado.
+- Si las fechas o los álbumes salen mal, asegúrate de usar los ZIP originales de Takeout, sin descomprimir ni renombrar archivos.
+
+Si no usas immich-go, puedes arrastrar las carpetas directamente a la web de Immich, pero perderás parte de las fechas y los álbumes. Para una biblioteca grande, usa immich-go.
+
 **9.9 Tutorial de uso de Immich**  
 **Recorrido por la interfaz.**  
 - **Fotos**: la línea de tiempo con todo en orden cronológico. Desliza la barra lateral para saltar a un año o mes.  
@@ -978,21 +1374,182 @@ Si no usas immich-go, puedes arrastrar las carpetas directamente a la web de Imm
 **3.** Revisa la temperatura con `vcgencmd measure_temp` mientras procesa: si pasa de 80 C, mejora la refrigeración.  
 **4.** La transcodificación de video también consume CPU; si tu celular ya guarda videos en un formato compatible, déjala solo para los que lo necesiten.  
 **Seguridad.** Immich no es un sitio para dejar con contraseña débil. Al momento de escribir esta guía no incluía verificación en dos pasos propia (revisa si tu versión ya la ofrece; también admite inicio de sesión con OAuth a través de un proveedor de identidad). Si quieres máxima protección, **no publiques Immich en internet**: borra el Proxy Host de `fotos`, y entra solo con la VPN activada a `http://192.168.1.50:2283` (el celular se conecta igual desde la app, con la VPN encendida).  
-**Copias de seguridad propias de Immich.** Por defecto Immich guarda copias diarias de su base de datos dentro de `library/backups`. Verifica en **Administración → Configuración** que la copia esté activa. En la Fase 11 copiaremos toda la carpeta `library` a un disco externo.  
+**Copias de seguridad propias de Immich.** Por defecto Immich guarda copias diarias de su base de datos dentro de `library/backups`. Verifica en **Administración → Configuración** que la copia esté activa. En la Fase 12 copiaremos toda la carpeta `library` a un disco externo.  
 **Comprobación de la Fase 9**  
 - `https://fotos.minube.duckdns.org` abre con candado.  
 - La app del celular inició sesión y subió una foto de prueba.  
 - Ves esa foto en la web.  
 - Las tareas de **Administración → Tareas** avanzan sin errores.  
 - La temperatura de la Pi se mantiene por debajo de 75 C mientras procesa.  
-**FASE 10: Tus propias páginas web**  
-**10.1 Cómo funciona**  
+**FASE 10: Navidrome (tu Spotify)**  
+**10.1 Qué es y qué esperar**  
+Navidrome es un servidor de música autoalojado: una alternativa a Spotify para **tu propia biblioteca**. Guarda tus canciones en la Pi y te deja escucharlas desde el navegador, el celular o el computador, con listas, favoritos, carátulas y enlaces para compartir. No tiene el catálogo de Spotify ni lo descarga: funciona con música que ya es tuya (CDs copiados, compras digitales, Bandcamp, música libre). Bajar canciones de Spotify o de otros servicios por medios no oficiales va contra sus términos; esta guía no lo cubre.
+
+Qué ofrece:
+- Interfaz web, apps para Android/iOS y clientes de escritorio compatibles con **Subsonic/OpenSubsonic**.
+- Listas de reproducción, favoritos, radio por internet, scrobbling opcional a Last.fm/ListenBrainz y enlaces públicos.
+- Transcodificación al vuelo para ahorrar datos en el celular.
+- Es ligero: para una biblioteca doméstica consume del orden de 100-300 MB de RAM. La CPU sube solo cuando convierte formatos para un cliente.
+
+Lo que no hace: no graba audio, no elimina archivos, no organiza la música por sí solo y no corrige etiquetas. Eso se hace antes de copiar la música, con un editor de etiquetas.
+
+**10.2 Prepara la música y las etiquetas**  
+Navidrome ordena por las **etiquetas** de cada archivo (artista, álbum, título, pista, año), no por el nombre de las carpetas. Si las etiquetas están mal, verás álbumes duplicados o desordenados.
+- Formatos habituales: FLAC, MP3, AAC/M4A, OGG/Opus y WAV. FLAC suena igual que el original pero ocupa más; MP3/AAC ahorran espacio.
+- Para una biblioteca grande, usa esta estructura: `/srv/musica/Artista/Álbum/01 - Título.flac`.
+- Cada álbum debería tener una carátula `cover.jpg` (o la imagen incrustada en los archivos).
+- Para corregir etiquetas: **MusicBrainz Picard** (gratis, multiplataforma) o **Mp3tag** (Windows). Revisa que el artista del álbum y el artista de la pista no estén intercambiados.
+- Evita archivos sueltos con nombres como `track01.mp3` sin etiquetas: Navidrome los mostrará como «Unknown Artist».
+
+**10.3 Crear las carpetas y dar permisos**  
+```
+sudo mkdir -p /srv/docker/navidrome/data /srv/docker/navidrome/backups /srv/musica
+sudo chown -R TU_USUARIO:TU_USUARIO /srv/docker/navidrome /srv/musica
+id -u
+id -g
+```
+Anota los dos números que devuelven `id -u` e `id -g` (normalmente `1000` y `1000`). El contenedor se ejecutará con ese UID/GID para poder escribir en `data` y `backups` y leer `/srv/musica`. Si tu usuario no es el 1000, cambia el valor en el compose del paso siguiente.
+
+Si la música está en un disco externo, móntalo en `/srv/musica` y añade la línea correspondiente a `/etc/fstab` con `nofail` (igual que en la Fase 12.1 para el disco de copias). No guardes la música solo en la microSD.
+
+**10.4 Crear el docker-compose.yml**  
+```
+cd /srv/docker/navidrome
+nano docker-compose.yml
+```
+Contenido:
+```yaml
+services:
+  navidrome:
+    image: navidrome/navidrome:latest
+    container_name: navidrome
+    user: "1000:1000"
+    ports:
+      - "4533:4533"
+    restart: unless-stopped
+    environment:
+      ND_LOGLEVEL: info
+      ND_SCANNER_SCHEDULE: "@every 1h"
+      ND_SESSIONTIMEOUT: 24h
+      ND_ENABLEINSIGHTSCOLLECTOR: "false"
+      ND_ENFORCENONROOTUSER: "true"
+      ND_BACKUP_PATH: /backup
+      ND_BACKUP_SCHEDULE: "30 2 * * *"
+      ND_BACKUP_COUNT: 7
+    volumes:
+      - "./data:/data"
+      - "./backups:/backup"
+      - "/srv/musica:/music:ro"
+```
+Qué hace cada línea:
+- `user`: el UID/GID del paso 10.3. No uses `PUID`/`PGID`: la imagen oficial los ignora.
+- `4533:4533`: el puerto de Navidrome. Queda en la red local y **no se reenvía** en el router; el acceso exterior va por el proxy (10.6) o por la VPN.
+- `/data`: base de datos, usuarios, listas y caché. Debe ser escribible.
+- `/backup`: copias automáticas de la base de datos que Navidrome hace a las 2:30 y conserva 7. Restic las recogerá después (Fase 12).
+- `/music:ro`: tu biblioteca, montada en solo lectura. Navidrome nunca la modifica.
+- `ND_ENABLEINSIGHTSCOLLECTOR: "false"`: desactiva la recolección anónima de estadísticas.
+- `ND_ENFORCENONROOTUSER: "true"`: si el contenedor arrancara como root, se detendría. Es una red de seguridad para no ejecutarlo nunca como root.
+- `ND_SCANNER_SCHEDULE`: reescanea la biblioteca cada hora, además de vigilar cambios. Si tu Pi va justa, puedes subirlo a `@every 6h` o quitarlo.
+
+**10.5 Iniciar y crear el administrador**  
+```
+docker compose up -d
+docker compose ps
+docker compose logs -f
+```
+La primera vez descarga la imagen (es pequeña). Cuando los registros dejen de moverse, pulsa Ctrl+C. Abre en el navegador:
+```
+http://192.168.1.50:4533
+```
+La primera pantalla te pide crear el **usuario administrador**. Usa un nombre distinto de `admin` y una contraseña larga y única; guárdala en el gestor. Ese primer usuario es el administrador; después crea cuentas normales para el día a día.
+
+Si la página no abre:
+- `docker compose ps` debe mostrar `navidrome` como `Up`.
+- `docker compose logs --tail 100` debe decir que escucha en el puerto 4533.
+- Si dice `unable to open database file`, el UID del compose no puede escribir en `data`: corrige el propietario o el `user`.
+- Si arranca pero la biblioteca está vacía y en los registros aparece `permission denied`, el contenedor no puede leer `/srv/musica`: revisa permisos y que el volumen esté bien escrito.
+
+**10.6 Publicarlo con HTTPS**  
+En Nginx Proxy Manager crea un Proxy Host (la receta está en 7.5):
+- **Domain Names**: `musica.minube.duckdns.org`.
+- **Scheme** `http`, **Forward Hostname / IP** `192.168.1.50`, **Forward Port** `4533`.
+- Activa **Websockets Support** y **Block Common Exploits**.
+- Pestaña **SSL**: certificado nuevo, **Force SSL**, **HTTP/2** y **HSTS**.
+- Pestaña **Advanced**:
+```
+client_max_body_size 20M;
+proxy_read_timeout 300s;
+proxy_send_timeout 300s;
+```
+Abre `https://musica.minube.duckdns.org` y comprueba que aparece la pantalla de inicio de sesión con candado. El puerto 4533 sigue sin reenviarse en el router: solo el proxy (443) llega desde fuera.
+
+Si prefieres no publicarlo en Internet, **no crees este Proxy Host** y entra con la VPN activada a `http://192.168.1.50:4533`. Las apps del celular también funcionan así, con la VPN encendida; es la opción más privada.
+
+**10.7 Usuarios, biblioteca y primeros ajustes**  
+**1.** Entra como administrador. En el menú de tu cuenta entra a **Admin** (o **Administration**).
+**2.** En **Users**, crea una cuenta normal para ti y otra para cada persona que vaya a escuchar música. No uses la cuenta administradora a diario.
+**3.** En tu perfil, abre **Personal Settings** para elegir el idioma y el tema. En **Admin** revisa las opciones de la biblioteca y del escáner; no cambies la carpeta de música, que ya está montada en `/music`.
+**4.** La primera exploración de la biblioteca arranca sola. Si acabas de copiar música, busca el botón para escanear la biblioteca en la administración (o reinicia el contenedor con `docker compose restart`) para forzar un escaneo.
+**5.** No hay que configurar nada especial en las apps: cualquier cliente compatible con Subsonic usa la misma URL, usuario y contraseña.
+
+**10.8 Copiar tu música a la Pi**  
+Desde Linux o macOS, con `rsync` (sustituye el usuario y la ruta):
+```
+rsync -av --progress ~/Música/ TU_USUARIO@192.168.1.50:/srv/musica/
+```
+Desde Windows, la forma más cómoda es **WinSCP** (SFTP al puerto 22, usuario `TU_USUARIO`, arrastrar las carpetas a `/srv/musica`). También puedes usar `scp` desde PowerShell:
+```
+scp -r "C:\Users\TU_USUARIO\Music" TU_USUARIO@192.168.1.50:/srv/musica/
+```
+Después de copiar, comprueba permisos y espacio:
+```
+ls -lh /srv/musica
+df -h /srv/musica
+```
+Si copiaste con `sudo`, devuelve la propiedad a tu usuario:
+```
+sudo chown -R TU_USUARIO:TU_USUARIO /srv/musica
+```
+Navidrome detecta los cambios y escanea; si no, fuerza un escaneo. Para bibliotecas grandes, la primera exploración puede tardar varios minutos y consumir CPU; es normal.
+
+**10.9 Apps y uso diario**  
+**Web.** La interfaz de Navidrome ya es un reproductor completo: biblioteca, álbumes, artistas, canciones, listas, favoritos y radio. Arriba tienes el buscador; abajo, el reproductor.
+**Android.** Funcionan **Symfonium** (de pago, muy pulido), **Subtracks** (gratis y de código abierto), **Navic** y muchos clientes Subsonic. Busca «Subsonic» en Play Store o F-Droid.
+**iPhone/iPad.** **play:Sub** (de pago), **substreamer** (gratis) o **Amperfy** (código abierto). En App Store busca «Subsonic».
+**Computador.** **Feishin** (código abierto, Windows/macOS/Linux) o **Supersonic**. También puedes usar la web.
+**Configuración en la app:**
+- **Servidor**: `https://musica.minube.duckdns.org` (o `http://192.168.1.50:4533` si usas solo VPN).
+- **Usuario y contraseña**: los de tu cuenta normal, no la de administrador.
+- Algunas apps piden «Subsonic URL» o «Server URL»; no añadas `/music` ni barras extra.
+- Activa **descargas sin conexión** para los álbumes que quieras llevar en el celular.
+- En datos móviles, limita la calidad (por ejemplo 192-256 kbps) para no gastar el plan; Navidrome convierte el FLAC al vuelo.
+**Listas y favoritos.** En la web, pulsa el corazón para favoritos y usa **+** para añadir a una lista. Las listas se sincronizan con las apps compatibles.
+**Compartir.** En el menú de un álbum o lista, elige **Share** para crear un enlace público con caducidad. Si no quieres que cualquiera con el enlace escuche tu música, no lo compartas o desactiva las descargas.
+**Scrobbling (opcional).** En tu perfil, abre **Personal Settings** y activa Last.fm o ListenBrainz para registrar lo que escuchas. No es necesario.
+
+**10.10 Copias, seguridad y actualización**  
+- **Base de datos**: `/srv/docker/navidrome/data`. Navidrome hace una copia diaria consistente de su base de datos en `/srv/docker/navidrome/backups` (2:30, conserva 7). El script de restic de la Fase 12 copia `/srv/docker` salvo la caché regenerable (`data/cache`), así que incluye la base de datos y sus copias. Para restaurar una copia, detén el servicio con `docker compose stop`, ejecuta `docker compose run --rm navidrome backup restore --backup-file NOMBRE.db` y vuelve a arrancarlo con `docker compose start`. Nunca lo hagas con el contenedor en marcha.
+- **Música**: `/srv/musica`. El script de la Fase 12 también la incluye. Si tu biblioteca es enorme y puedes recuperarla de otra copia, puedes excluirla del restic para ahorrar espacio, pero entonces no estará protegida por esta nube.
+- **Actualizar**: `cd /srv/docker/navidrome && docker compose pull && docker compose up -d`. La base de datos se migra sola; haz una copia antes si la actualización cambia de versión mayor. Revisa las notas en `github.com/navidrome/navidrome/releases`.
+- **Seguridad**: Navidrome no tiene 2FA nativo. Usa una contraseña única y larga, HTTPS y, si quieres máxima privacidad, no lo publiques y accede por VPN. No reenvíes el puerto 4533. El límite de intentos de login viene activado por defecto (`ND_AUTHREQUESTLIMIT`); no lo desactives. Opcional: antes del primer arranque puedes definir `ND_PASSWORDENCRYPTIONKEY` con una frase larga y única (guardada en el gestor); si la cambias después, las contraseñas existentes dejarán de funcionar.
+- **Legal**: usa música que hayas comprado o que tenga licencia libre. No descargues catálogos de Spotify ni de otros servicios con herramientas no oficiales.
+
+**Comprobación de la Fase 10**  
+- `https://musica.minube.duckdns.org` abre con candado (o `http://192.168.1.50:4533` con la VPN).
+- Creaste el administrador y al menos un usuario normal.
+- La biblioteca muestra tus álbumes con carátulas y las canciones suenan en la web.
+- Una app del celular inició sesión y descargó un álbum para escucharlo sin conexión.
+- `cd /srv/docker/navidrome && docker compose ps` muestra `navidrome` en `Up`.
+- La copia diaria de Navidrome existe en `/srv/docker/navidrome/backups` (puede tardar hasta las 2:30; puedes crearla a mano con `docker compose run --rm navidrome backup create`).
+
+**FASE 11: Tus propias páginas web**  
+**11.1 Cómo funciona**  
 Cada sitio web que publiques tiene tres piezas:  
 **1. Una carpeta** con sus archivos (`/srv/www/nombre`).  
 **2. Un contenedor Nginx** muy liviano que sirve esa carpeta en un puerto interno (8081, 8082, 8083...).  
 **3. Un Proxy Host** en Nginx Proxy Manager que asocia un nombre (`blog.minube.duckdns.org`) a ese puerto y le pone HTTPS.  
 Así puedes alojar tantos sitios como quieras, todos con candado, en la misma Pi.  
-**10.2 Crear tu primer sitio**  
+**11.2 Crear tu primer sitio**  
 ```  
 mkdir -p /srv/www/blog  
  nano /srv/www/blog/index.html  
@@ -1017,7 +1574,7 @@ Pega esta página de ejemplo:
  </html>  
    
 ```  
-**10.3 Contenedor que sirve el sitio**  
+**11.3 Contenedor que sirve el sitio**  
 ```  
 mkdir -p /srv/docker/web && cd /srv/docker/web  
  nano docker-compose.yml  
@@ -1040,27 +1597,27 @@ docker compose up -d
    
 ```  
 Debes ver el HTML que escribiste. El sufijo `:ro` significa que el contenedor solo puede leer la carpeta (más seguro).  
-**10.4 Publicarlo con HTTPS**  
+**11.4 Publicarlo con HTTPS**  
 En Nginx Proxy Manager crea un Proxy Host (receta 7.5):  
 - **Domain Names**: `blog.minube.duckdns.org`.  
 - **Scheme** `http`, **Forward Hostname / IP** `192.168.1.50`, **Forward Port** `8081`.  
 - Activa **Block Common Exploits**.  
 - Pestaña **SSL**: certificado nuevo, **Force SSL**, **HTTP/2**, **HSTS**.  
 Abre `https://blog.minube.duckdns.org` desde tu celular con datos móviles. Ya tienes una web pública.  
-**10.5 Cómo subir y editar archivos**  
+**11.5 Cómo subir y editar archivos**  
 Opciones, de la más cómoda a la más técnica (todas desde tu red o con la VPN):  
 - **FileZilla o WinSCP** (interfaz gráfica): protocolo SFTP, servidor `192.168.1.50`, puerto 22, tu usuario y tu llave o contraseña. Arrastra los archivos a `/srv/www/blog`.  
 - **scp desde tu computador**: `scp -r ./mi-web/* TU_USUARIO@192.168.1.50:/srv/www/blog/`.  
 - **Visual Studio Code** con la extensión «Remote - SSH»: editas los archivos de la Pi directamente.  
 Los cambios se ven al instante; si no, refresca con Ctrl+F5 para saltarte la caché del navegador. No hace falta reiniciar el contenedor.  
 Utilidades: `docker logs web-blog` muestra las visitas y errores del sitio; `docker compose restart blog` reinicia ese sitio.  
-**10.6 Añadir más sitios**  
+**11.6 Añadir más sitios**  
 Para cada sitio nuevo:  
 **1.** Crea su carpeta (`/srv/www/tienda`) con su `index.html`.  
 **2.** En `/srv/docker/web/docker-compose.yml` copia el bloque `blog` bajo `services`, y cambia el nombre del servicio, `container_name`, el puerto externo (8082) y la ruta de la carpeta.  
 **3.** Ejecuta `docker compose up -d`.  
 **4.** Crea su Proxy Host en NPM con un subdominio nuevo (`tienda.minube.duckdns.org`) apuntando al puerto 8082.  
-**10.7 Usar tu propio dominio (tudominio.com)**  
+**11.7 Usar tu propio dominio (tudominio.com)**  
 **1.** Compra el dominio en un registrador (Cloudflare Registrar, Namecheap, GoDaddy...). Si lo administras con Cloudflare, deja los registros en **DNS only** (nube gris).  
 **2.** Para subdominios como `www.tudominio.com`, crea un registro **CNAME** hacia `minube.duckdns.org`: así sigue tu IP automáticamente.  
 **3.** Para el dominio raíz (`tudominio.com`) usa un registro **A** con tu IP pública y mantenla al día con un actualizador DDNS. Con Cloudflare puedes usar este contenedor (crea un token de API con permiso «Zone → DNS → Edit» limitado a tu dominio):  
@@ -1077,22 +1634,22 @@ services:
        - PROXIED=false  
    
 ```  
-**4.** En NPM crea un Proxy Host con el nombre de tu dominio nuevo, igual que en la sección 10.4.  
-**10.8 Webs con programación o gestores de contenido**  
+**4.** En NPM crea un Proxy Host con el nombre de tu dominio nuevo, igual que en la sección 11.4.  
+**11.8 Webs con programación o gestores de contenido**  
 El patrón es siempre el mismo: la aplicación corre en un contenedor, publica un puerto interno y NPM lo conecta a un nombre con HTTPS. Esto sirve para WordPress (con su base de datos MariaDB), una aplicación Node o Python, un servidor de documentación, etc. Si usas un generador de sitios estáticos (Hugo, Astro, Jekyll, Eleventy), construye el sitio en tu computador y sube la carpeta resultante a `/srv/www/...`: es la opción más segura y rápida en una Pi.  
-**10.9 Seguridad de tus webs**  
+**11.9 Seguridad de tus webs**  
 - Todo por HTTPS (ya lo fuerza el proxy).  
 - Un sitio estático casi no tiene superficie de ataque; un WordPress o una aplicación con formularios y login sí, y exige actualizarlo siempre.  
 - Nunca subas contraseñas, claves ni archivos `.env` a la carpeta de un sitio.  
-- Mantén las imágenes de Docker al día (Fase 13).  
-**Comprobación de la Fase 10**  
+- Mantén las imágenes de Docker al día (Fase 14).  
+**Comprobación de la Fase 11**  
 - `curl http://localhost:8081` devuelve tu HTML.  
 - `https://blog.minube.duckdns.org` abre con candado desde datos móviles.  
 - Sabes subir un archivo nuevo por SFTP o `scp` y ves el cambio.  
-**FASE 11: Copias de seguridad**  
-Las copias son lo más importante de toda la guía: una Pi puede fallar, un SSD puede morir, un error tuyo puede borrar datos. Sin copia, tus fotos y archivos no están a salvo. La regla **3-2-1** dice: 3 copias de tus datos, en 2 tipos de medios distintos, y 1 copia fuera de casa.  
+**FASE 12: Copias de seguridad**  
+Las copias son lo más importante de toda la guía: una Pi puede fallar, un SSD puede morir, un error tuyo puede borrar datos. Sin copia, tus fotos, archivos y música no están a salvo. La regla **3-2-1** dice: 3 copias de tus datos, en 2 tipos de medios distintos, y 1 copia fuera de casa.  
 Nuestra estrategia: **restic** (programa de copias cifradas e incrementales) copiando todo a un **disco USB externo** cada noche, y opcionalmente a la nube cifrada.  
-**11.1 Preparar el disco de copias**  
+**12.1 Preparar el disco de copias**  
 Conecta el disco USB externo a la Pi. Averigua su nombre:  
 ```  
 lsblk -f  
@@ -1112,8 +1669,8 @@ echo 'UUID=TU-UUID /mnt/backup ext4 defaults,nofail 0 2' | sudo tee -a /etc/fsta
  df -h /mnt/backup  
    
 ```  
-El disco de copias debe ser **más grande que tus datos** (ideal: el doble, para guardar varias versiones).  
-**11.2 Instalar restic y crear el repositorio**  
+El disco de copias debe ser **más grande que tus datos** (fotos, archivos y música; ideal: el doble, para guardar varias versiones).  
+**12.2 Instalar restic y crear el repositorio**  
 ```  
 sudo apt install restic -y  
  sudo sh -c 'openssl rand -base64 32 > /root/.restic-pass && chmod 600 /root/.restic-pass'  
@@ -1122,7 +1679,7 @@ sudo apt install restic -y
    
 ```  
 El tercer comando muestra la contraseña del repositorio: **guárdala en tu gestor de contraseñas**. Sin ella no podrás restaurar nada.  
-**11.3 El script de copia**  
+**12.3 El script de copia**  
 ```  
 sudo nano /usr/local/bin/backup-nube.sh  
    
@@ -1137,14 +1694,15 @@ sudo nano /usr/local/bin/backup-nube.sh
  docker exec -u www-data nextcloud-app php occ maintenance:mode --on  
  docker exec nextcloud-db sh -c 'mariadb-dump -u root -p$MARIADB_ROOT_PASSWORD --single-transaction nextcloud' > /srv/docker/nextcloud/nextcloud-db.sql  
    
- restic backup /srv/docker /srv/www --exclude /srv/docker/nextcloud/db --exclude /srv/docker/immich/postgres  
+ restic backup /srv/docker /srv/www /srv/musica --exclude /srv/docker/nextcloud/db --exclude /srv/docker/immich/postgres --exclude /srv/docker/navidrome/data/cache  
  restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune  
    
 ```  
 Qué copia y por qué:  
-- `/srv/docker` incluye tus archivos de Nextcloud, las fotos de Immich (`library`), la configuración de cada servicio y los datos del proxy (certificados incluidos).  
+- `/srv/docker` incluye tus archivos de Nextcloud, las fotos de Immich (`library`), los datos de Navidrome (base de datos y copias), la configuración de cada servicio y los datos del proxy (certificados incluidos).  
 - `/srv/www` incluye tus páginas web.  
-- Se excluyen las carpetas internas de las bases de datos (`db` y `postgres`), porque copiarlas «en caliente» puede dejarlas corruptas. En su lugar se guarda un volcado de la base de datos de Nextcloud (`nextcloud-db.sql`) y, para Immich, las copias de su base de datos que ya genera en `library/backups`.  
+- `/srv/musica` incluye la biblioteca musical de Navidrome. Si es muy grande y puedes recuperarla de otra copia, puedes excluirla, pero entonces no estará protegida por esta nube.  
+- Se excluyen las carpetas internas de las bases de datos (`db` y `postgres`), porque copiarlas «en caliente» puede dejarlas corruptas. En su lugar se guarda un volcado de la base de datos de Nextcloud (`nextcloud-db.sql`) y, para Immich, las copias de su base de datos que ya genera en `library/backups`. En Navidrome se excluye solo la caché (`data/cache`), que se puede regenerar; su base de datos tiene además una copia consistente en `backups/` (Fase 10.10).  
 - Nextcloud pasa unos minutos en modo mantenimiento durante la copia, por eso se programa de madrugada.  
 - `restic forget` conserva 7 copias diarias, 4 semanales y 6 mensuales, y borra las demás para ahorrar espacio.  
 Hazlo ejecutable y pruébalo una vez a mano:  
@@ -1154,7 +1712,7 @@ sudo chmod +x /usr/local/bin/backup-nube.sh
    
 ```  
 La primera copia puede tardar mucho (copia todo); las siguientes solo copian lo que cambió.  
-**11.4 Programarla cada noche**  
+**12.4 Programarla cada noche**  
 ```  
 sudo crontab -e  
    
@@ -1164,7 +1722,7 @@ Añade:
 0 3 * * * /usr/local/bin/backup-nube.sh >> /var/log/backup-nube.log 2>&1  
    
 ```  
-**11.5 Verificar y restaurar (haz esta prueba una vez)**  
+**12.5 Verificar y restaurar (haz esta prueba una vez)**  
 Lista las copias y comprueba su integridad:  
 ```  
 sudo restic -r /mnt/backup/restic --password-file /root/.restic-pass snapshots  
@@ -1183,12 +1741,12 @@ docker exec -i nextcloud-db sh -c 'mariadb -u root -p$MARIADB_ROOT_PASSWORD next
    
 ```  
 Si pierdes la Pi entera: instala el sistema y Docker (Fases 2 a 4), conecta el disco de copias, restaura `/srv` con restic, y en cada carpeta de servicio ejecuta `docker compose up -d`. En Nextcloud, importa antes el volcado de la base de datos; en Immich, usa su función de restaurar copia desde `library/backups`. **Una copia que nunca has probado restaurar no es una copia.**  
-**11.6 La copia fuera de casa (opcional, muy recomendable)**  
-Para cumplir el «1 fuera de casa», restic puede copiar cifrado a un servicio externo (Backblaze B2, S3, otro servidor por SFTP). Como los datos salen cifrados, el proveedor no puede leerlos. Es la protección contra incendio, robo o un fallo eléctrico que dañe la Pi y el disco a la vez. Consulta la documentación de restic (`restic.readthedocs.io`) para el repositorio que elijas y programa un segundo `restic backup` hacia él. Si quieres usar TeraBox como copia adicional, mira la sección 11.8 (no es oficial, así que no debe ser tu única copia fuera de casa).  
-**11.7 Copias de la VPN**  
+**12.6 La copia fuera de casa (opcional, muy recomendable)**  
+Para cumplir el «1 fuera de casa», restic puede copiar cifrado a un servicio externo (Backblaze B2, S3, otro servidor por SFTP). Como los datos salen cifrados, el proveedor no puede leerlos. Es la protección contra incendio, robo o un fallo eléctrico que dañe la Pi y el disco a la vez. Consulta la documentación de restic (`restic.readthedocs.io`) para el repositorio que elijas y programa un segundo `restic backup` hacia él. Si quieres usar TeraBox como copia adicional, mira la sección 12.8 (no es oficial, así que no debe ser tu única copia fuera de casa).  
+**12.7 Copias de la VPN**  
 Ejecuta `pivpn -bk` de vez en cuando y guarda el resultado en un lugar seguro: contiene la configuración de WireGuard y tus clientes.  
-**11.8 Copia extra en TeraBox (opcional, no oficial)**  
-TeraBox no ofrece una API oficial ni programa para Linux en la Pi, así que esto funciona con una versión **modificada** de rclone que se autentica con la cookie de tu sesión. Es una solución válida como copia **adicional**, pero frágil: la cookie caduca y el código lo mantienen terceros. **No la uses como única copia fuera de casa**; sigue siendo recomendable el disco USB (11.1) y, si puedes, un servicio con soporte oficial (11.6).  
+**12.8 Copia extra en TeraBox (opcional, no oficial)**  
+TeraBox no ofrece una API oficial ni programa para Linux en la Pi, así que esto funciona con una versión **modificada** de rclone que se autentica con la cookie de tu sesión. Es una solución válida como copia **adicional**, pero frágil: la cookie caduca y el código lo mantienen terceros. **No la uses como única copia fuera de casa**; sigue siendo recomendable el disco USB (12.1) y, si puedes, un servicio con soporte oficial (12.6).  
 Para no depender de TeraBox, la estrategia es: restic sigue guardando todo en el disco USB (como hasta ahora) y, al terminar, rclone **replica esa carpeta ya cifrada** a TeraBox. Así restic nunca trabaja directamente sobre un servicio inestable, y TeraBox solo recibe datos cifrados.  
 **Paso 1: instalar rclone con soporte TeraBox.** El rclone oficial no incluye TeraBox. Existen versiones modificadas, por ejemplo el proyecto `gulp79/rclone-extra` en GitHub, que añade un backend `terabox`. Descarga solo desde la página oficial del proyecto el binario para tu Pi (Linux `arm64`; compruébalo con `uname -m`, debe decir `aarch64`) o compílalo siguiendo su README, y colócalo en el sistema:  
 ```  
@@ -1198,7 +1756,7 @@ uname -m
    
 ```  
 Es software de terceros que correrá como administrador y verá tu cookie: instálalo solo de su fuente oficial.  
-**Antes de seguir, confirma que existe una versión para tu Pi** (Linux `arm64`, es decir, Raspberry Pi OS de 64 bits) en la página de Releases del proyecto. No se pudo verificar al escribir esta guía y esas versiones modificadas cambian con el tiempo. Si no hay binario para `arm64`, tendrás que compilarlo desde el código fuente siguiendo su README o dejar TeraBox de lado: la copia en el disco USB de la sección 11.1 no depende de esto.  
+**Antes de seguir, confirma que existe una versión para tu Pi** (Linux `arm64`, es decir, Raspberry Pi OS de 64 bits) en la página de Releases del proyecto. No se pudo verificar al escribir esta guía y esas versiones modificadas cambian con el tiempo. Si no hay binario para `arm64`, tendrás que compilarlo desde el código fuente siguiendo su README o dejar TeraBox de lado: la copia en el disco USB de la sección 12.1 no depende de esto.  
 **Paso 2: configurar el remoto como administrador** (el cron de copias corre como root, así que su configuración debe estar en la cuenta de root):  
 ```  
 sudo rclone config  
@@ -1217,7 +1775,7 @@ sudo rclone mkdir terabox:copias-nube
    
 ```  
 Revisa antes que tu cuota de TeraBox alcance para el tamaño de tu repositorio (`sudo du -sh /mnt/backup/restic`). Si se corta a medias, repite el comando: continúa donde quedó.  
-**Paso 4: automatizarlo.** Edita el script de la sección 11.3 (`sudo nano /usr/local/bin/backup-nube.sh`) y añade **al final**:  
+**Paso 4: automatizarlo.** Edita el script de la sección 12.3 (`sudo nano /usr/local/bin/backup-nube.sh`) y añade **al final**:  
 ```  
 # Copia extra a TeraBox (no oficial). Si falla, avisa pero no rompe la copia local.  
  # Primero se saca Nextcloud del modo mantenimiento: la subida puede tardar horas.  
@@ -1233,17 +1791,17 @@ sudo rclone copy terabox:copias-nube /mnt/backup/restic-desde-terabox --transfer
  sudo restic -r /mnt/backup/restic-desde-terabox --password-file /root/.restic-pass snapshots  
    
 ```  
-Sin la contraseña del repositorio restic (Fase 11.2) esa copia es inútil: confirma que está en tu gestor de contraseñas.  
-**Comprobación de la Fase 11**  
+Sin la contraseña del repositorio restic (Fase 12.2) esa copia es inútil: confirma que está en tu gestor de contraseñas.  
+**Comprobación de la Fase 12**  
 - `restic snapshots` muestra al menos una copia.  
 - Probaste restaurar un archivo a `/tmp/restauracion`.  
 - La contraseña de restic está en tu gestor de contraseñas.  
 - El cron nocturno está programado y `/var/log/backup-nube.log` no muestra errores.  
 - (Si usas TeraBox) `sudo rclone lsd terabox:` responde y `/var/log/backup-terabox.log` no muestra errores.  
-**FASE 12: Seguridad final**  
+**FASE 13: Seguridad final**  
 Hasta aquí todo funciona. Esta fase lo endurece y verifica que desde internet solo se vea lo que debe verse.  
-**12.1 Firewall (UFW) para lo que corre directamente en la Pi**  
-UFW protege el SSH y WireGuard, que corren directamente en la Pi. **No protege los puertos que publica Docker** (8080, 2283, 81, 8081...): Docker los gestiona por su cuenta y se salta las reglas de UFW. Para esos puertos, incluidos los 8443 de Code Server, tu protección real es que el router **no los reenvía** (Fase 5.5). Aun así, UFW es una capa útil.  
+**13.1 Firewall (UFW) para lo que corre directamente en la Pi**  
+UFW protege el SSH y WireGuard, que corren directamente en la Pi. **No protege los puertos que publica Docker** (8080, 2283, 4533, 81, 8081...): Docker los gestiona por su cuenta y se salta las reglas de UFW. Para esos puertos, incluidos los 8443 de Code Server, tu protección real es que el router **no los reenvía** (Fase 5.5). Aun así, UFW es una capa útil.  
 Haz esto con **dos sesiones SSH abiertas** (si te equivocas, la otra te salva):  
 ```  
 sudo apt install ufw -y  
@@ -1267,21 +1825,21 @@ sudo ufw allow 3478
    
 ```  
 Prueba la VPN desde el celular con datos móviles. Si algo deja de funcionar y sospechas del firewall, `sudo ufw disable` lo apaga para confirmarlo.  
-**12.2 Comprobar desde fuera qué puertos están abiertos**  
+**13.2 Comprobar desde fuera qué puertos están abiertos**  
 Desde una red **distinta a la de tu casa** (datos móviles compartidos a un computador, o la red de un amigo), usa un escáner de puertos en línea o `nmap` sobre tu dominio:  
 ```  
-nmap -Pn -p 22,80,81,443,2283,8080,8081,8443,51820 minube.duckdns.org  
+nmap -Pn -p 22,80,81,443,2283,4533,8080,8081,8443,51820 minube.duckdns.org  
    
 ```  
-Resultado esperado: 80 y 443 abiertos. El 51820 aparecerá como «filtrado» o «abierto|filtrado» porque es UDP (para UDP `nmap` necesita `-sU` y sudo, y aun así es poco fiable; la prueba real de la VPN es el handshake de la Fase 6.6). Los puertos 22, 81, 2283, 8080, 8081 y 8443 deben aparecer **cerrados o filtrados**. Si publicaste Code Server mediante NPM, desde internet solo debe verse el 443 del proxy, nunca el 8443 directo. Si alguno aparece abierto, revisa las reglas del router y elimina el reenvío.  
-**12.3 Endurecer el acceso**  
+Resultado esperado: 80 y 443 abiertos. El 51820 aparecerá como «filtrado» o «abierto|filtrado» porque es UDP (para UDP `nmap` necesita `-sU` y sudo, y aun así es poco fiable; la prueba real de la VPN es el handshake de la Fase 6.6). Los puertos 22, 81, 2283, 4533, 8080, 8081 y 8443 deben aparecer **cerrados o filtrados**. Si publicaste Code Server mediante NPM, desde internet solo debe verse el 443 del proxy, nunca el 8443 directo. Si alguno aparece abierto, revisa las reglas del router y elimina el reenvío.  
+**13.3 Endurecer el acceso**  
 - **SSH**: ya tienes solo llaves (Fase 3.5). No reenvíes nunca el 22.  
 - **Contraseñas únicas**: cada servicio con su contraseña, todas en el gestor.  
-- **2FA** activo en Nextcloud (Fase 8.7). Immich también permite activarlo desde la configuración de tu cuenta si tu versión lo ofrece.  
+- **2FA** activo en Nextcloud (Fase 8.7). Immich también permite activarlo desde la configuración de tu cuenta si tu versión lo ofrece. Navidrome no tiene 2FA nativo: usa una contraseña única y, si quieres máxima protección, accede solo por VPN.  
 - **Cuentas separadas**: administrador para administrar, usuario normal para el día a día.  
 - **Registro de cambios**: en NPM, **Audit Log** muestra quién cambió qué.  
 - **Archivos** `.env`: contienen tus contraseñas. Protégelos: `chmod 600 /srv/docker/nextcloud/.env /srv/docker/immich/.env`.  
-**12.4 Revisar registros de vez en cuando**  
+**13.4 Revisar registros de vez en cuando**  
 ```  
 sudo journalctl -p err -b          # errores del sistema desde el último arranque  
  sudo journalctl -u ssh --since today  
@@ -1289,47 +1847,49 @@ sudo journalctl -p err -b          # errores del sistema desde el últi
    
 ```  
 Señales de alarma: muchos intentos fallidos de inicio de sesión que no son tuyos, clientes de la VPN que no reconoces en `pivpn list`, o certificados o hosts en NPM que no creaste.  
-**12.5 Si sospechas que alguien entró**  
+**13.5 Si sospechas que alguien entró**  
 **1.** Desconecta la Pi de la red (quita el cable Ethernet).  
-**2.** Cambia las contraseñas de Nextcloud, Immich, NPM, tu router y DuckDNS (genera un token nuevo).  
+**2.** Cambia las contraseñas de Nextcloud, Immich, Navidrome, NPM, tu router y DuckDNS (genera un token nuevo).  
 **3.** Elimina todos los clientes de la VPN con `pivpn remove` y créalos de nuevo.  
-**4.** Si no estás seguro de qué se tocó, reinstala desde cero (Fases 2 a 4) y restaura los datos con restic (Fase 11).  
-**Comprobación de la Fase 12**  
+**4.** Si no estás seguro de qué se tocó, reinstala desde cero (Fases 2 a 4) y restaura los datos con restic (Fase 12).  
+**Comprobación de la Fase 13**  
 - `sudo ufw status` muestra las reglas y está activo.  
 - Desde fuera de casa solo responden 80 y 443.  
 - La VPN sigue conectando con el firewall activo.  
 - Los `.env` tienen permisos `600`.  
 - 2FA activo en Nextcloud.  
-**FASE 13: Mantenimiento y actualizaciones**  
+**FASE 14: Mantenimiento y actualizaciones**  
 Un servidor que no se actualiza se convierte con el tiempo en un riesgo. La buena noticia: son 15 minutos al mes.  
-**13.1 Rutina recomendada**  
+**14.1 Rutina recomendada**  
 - **Cada semana** (1 minuto): abre tus servicios y comprueba que responden; revisa que el cron de copias dejó la copia de anoche (`tail /var/log/backup-nube.log`).  
-- **Cada mes** (15 minutos): actualiza el sistema y las imágenes de Docker (13.2 y 13.3) y revisa espacio y temperatura (13.4).  
-- **Cada 3 a 6 meses**: prueba restaurar un archivo desde restic (Fase 11.5), revisa tus clientes de VPN y comprueba el UPS (13.8).  
-**13.2 Actualizar el sistema**  
+- **Cada mes** (15 minutos): actualiza el sistema y las imágenes de Docker (14.2 y 14.3) y revisa espacio y temperatura (14.4).  
+- **Cada 3 a 6 meses**: prueba restaurar un archivo desde restic (Fase 12.5), revisa tus clientes de VPN y comprueba el UPS (14.8).  
+**14.2 Actualizar el sistema**  
 ```  
 sudo apt update && sudo apt full-upgrade -y  
  sudo apt autoremove -y  
    
 ```  
 Si se actualizó el núcleo, reinicia con `sudo reboot`. Los servicios con `restart: unless-stopped` arrancan solos.  
-**13.3 Actualizar los contenedores**  
+**14.3 Actualizar los contenedores**  
 **Antes de actualizar, asegúrate de tener una copia reciente** (`sudo /usr/local/bin/backup-nube.sh`). El patrón es el mismo para cada servicio, dentro de su carpeta:  
 ```  
 cd /srv/docker/npm && docker compose pull && docker compose up -d  
  cd /srv/docker/nextcloud && docker compose pull && docker compose up -d  
- cd /srv/docker/immich && docker compose pull && docker compose up -d  
- cd /srv/docker/web && docker compose pull && docker compose up -d  
+ cd /srv/docker/immich && docker compose pull && docker compose up -d  
+ cd /srv/docker/navidrome && docker compose pull && docker compose up -d  
+ cd /srv/docker/web && docker compose pull && docker compose up -d  
  docker image prune -f  
    
 ```  
 Reglas por servicio:  
 - **Nextcloud**: solo sube **una versión mayor cada vez** (por ejemplo, de la 30 a la 31, no de la 30 a la 32). La imagen `nextcloud:apache` sin número salta a la última mayor; para controlarlo, fija la versión en el compose (`nextcloud:31-apache`, por ejemplo) y súbela de una en una. Tras actualizar, mira **Configuración de administración → Resumen**.  
 - **Immich**: antes de actualizar, lee las notas de la versión en `github.com/immich-app/immich/releases`. Si cambió el `docker-compose.yml` oficial, vuelve a descargarlo (Fase 9.2) **conservando tu** `.env`.  
+- **Navidrome**: la base de datos SQLite se migra sola al arrancar. Haz una copia antes (`sudo /usr/local/bin/backup-nube.sh` o `docker compose run --rm navidrome backup create`) y revisa las notas en `github.com/navidrome/navidrome/releases`. Si quieres controlar las versiones, cambia `:latest` por una etiqueta concreta.  
 - **Nginx Proxy Manager y webs**: suelen actualizarse sin pasos extra.  
 - **PiVPN**: `pivpn -up`.  
 Si algo falla después de actualizar: `docker compose logs --tail 100` y, si hace falta, vuelve a la versión anterior fijando su etiqueta en el compose.  
-**13.4 Vigilar la salud de la Pi**  
+**14.4 Vigilar la salud de la Pi**  
 ```  
 vcgencmd measure_temp       # debe estar por debajo de unos 70 °C  
  vcgencmd get_throttled      # 0x0 = todo bien; otro valor = subvoltaje o sobrecalentamiento  
@@ -1339,19 +1899,19 @@ vcgencmd measure_temp       # debe estar por debajo de unos 70 °C
    
 ```  
 Si `get_throttled` no devuelve `0x0`, casi siempre es la fuente de alimentación o la refrigeración (Fase 1.1).  
-**13.5 Salud del SSD**  
+**14.5 Salud del SSD**  
 ```  
 sudo apt install smartmontools -y  
  sudo smartctl -a /dev/sda  
    
 ```  
 Con algunos adaptadores USB necesitas `-d sat` (`sudo smartctl -a -d sat /dev/sda`). Fíjate en el estado general («PASSED») y en sectores reubicados o desgaste. Si el adaptador no entrega datos SMART, no es un problema grave, pero ten las copias al día.  
-**13.6 Certificados y dominio**  
+**14.6 Certificados y dominio**  
 NPM renueva solos los certificados de Let's Encrypt. Una vez al mes entra a **SSL Certificates** y confirma que ninguno está por vencer. Si falla la renovación, casi siempre es porque el puerto 80 dejó de llegar a la Pi o el dominio ya no apunta a tu IP (revisa `~/duckdns/duck.log`).  
-**13.7 Apagar y encender**  
+**14.7 Apagar y encender**  
 Para apagar: `sudo shutdown -h now` y espera a que el LED verde deje de parpadear antes de quitar la corriente (Fase 1.4). Para reiniciar: `sudo reboot`. Tras un apagón, todo arranca solo; compruébalo con `docker ps`.  
-**13.8 Protección contra apagones (UPS y apagado automático)**  
-Un corte de luz es el peor enemigo de un servidor casero: si la Pi se apaga de golpe mientras escribe, puede corromper el sistema de archivos del SSD y las bases de datos de Nextcloud (MariaDB) e Immich (PostgreSQL). Normalmente se recuperan solas, pero no hay garantía. La defensa son cuatro capas:  
+**14.8 Protección contra apagones (UPS y apagado automático)**  
+Un corte de luz es el peor enemigo de un servidor casero: si la Pi se apaga de golpe mientras escribe, puede corromper el sistema de archivos del SSD y las bases de datos de Nextcloud (MariaDB), Immich (PostgreSQL) y Navidrome (SQLite). Normalmente se recuperan solas, pero no hay garantía. La defensa son cuatro capas:  
 **1. Mínimo, si aún no puedes comprar un UPS**: un protector contra picos de tensión o un regulador de voltaje. Protege de sobretensiones al volver la luz, pero **no** evita que la Pi se apague en un corte.  
 **2. Recomendado: un UPS** (fuente con batería) que mantenga la Pi encendida unos minutos.  
 **3. Apagado ordenado automático**: la Pi detecta que está en batería y se apaga sola antes de que se agote (con NUT, abajo).  
@@ -1403,7 +1963,7 @@ sudo chmod 640 /etc/nut/upsd.users /etc/nut/upsmon.conf
 ```  
 `ups.status` debe decir `OL` (con luz). Si quieres que la Pi se apague antes de que la batería esté casi vacía, algunos modelos aceptan una línea `override.battery.charge.low = 40` en `ups.conf`; no todos la soportan.  
 **Prueba real (hazla una vez).** Con la Pi encendida y una copia reciente hecha, desenchufa el UPS de la pared. Comprueba que `upsc miups ups.status` cambia a `OB` (en batería) y que el registro de NUT lo anota (`sudo journalctl -u nut-monitor -f`). Para probar el apagado completo, deja que la batería baje hasta el umbral: la Pi debe apagarse sola y de forma limpia.  
-**Que arranque sola al volver la luz.** Tras el apagado ordenado, el UPS debe cortar su salida y volver a darla cuando regrese la luz; NUT lo hace con la mayoría de modelos USB. Si en tu prueba la Pi se queda apagada, desconecta y vuelve a conectar su alimentación y revisa en el manual del UPS la opción de reinicio automático. No lo des por hecho: pruébalo. Y para que, una vez encendida, todo se reconfigure solo (servicios, dominio, VPN y copias), sigue con la sección 13.9.  
+**Que arranque sola al volver la luz.** Tras el apagado ordenado, el UPS debe cortar su salida y volver a darla cuando regrese la luz; NUT lo hace con la mayoría de modelos USB. Si en tu prueba la Pi se queda apagada, desconecta y vuelve a conectar su alimentación y revisa en el manual del UPS la opción de reinicio automático. No lo des por hecho: pruébalo. Y para que, una vez encendida, todo se reconfigure solo (servicios, dominio, VPN y copias), sigue con la sección 14.9.  
 **Después de cualquier apagón** (con o sin UPS):  
 ```  
 docker ps  
@@ -1413,15 +1973,15 @@ docker ps
  sudo /usr/local/bin/backup-nube.sh  
    
 ```  
-Si algún servicio no levantó, mira la sección «Tras un apagón algo no arrancó» de la Fase 14.  
-**13.9 Arranque automático: que todo se reconfigure solo al volver la luz**  
+Si algún servicio no levantó, mira la sección «Tras un apagón algo no arrancó» de la Fase 15.  
+**14.9 Arranque automático: que todo se reconfigure solo al volver la luz**  
 **Aviso:** este script y su servicio están escritos para esta guía y no se probaron en una Pi real. Pruébalos con un reinicio (Paso 5) antes de fiarte de ellos y revisa `/var/log/post-arranque.log`.  
 Cuando regresa la luz, la Pi arranca, pero eso no basta: el router también se está reiniciando (y puede tardar más que la Pi), tu IP pública puede haber cambiado, una copia pudo quedar a medias y Nextcloud pudo quedarse en modo mantenimiento. Esta sección deja todo preparado para que la Pi lo resuelva sola, sin que tengas que entrar por SSH.  
 Si apagaste la Pi tú mismo con `shutdown`, no arranca hasta quitar y volver a poner la corriente: es lo normal. Esto es para cuando vuelve la luz.  
 **Paso 1: lo que ya funciona solo (comprobarlo).**  
 - Los servicios de Docker usan `restart: unless-stopped` (Fase 4), así que arrancan al encender. Comprueba que Docker arranca con el sistema: `systemctl is-enabled docker` debe decir `enabled`.  
 - Si la Pi arranca antes que el router, espera: el sistema reintenta pedir la IP hasta que el router responda. El script de abajo también espera hasta 5 minutos a tener internet.  
-- Los discos extra usan `nofail` en `/etc/fstab` (Fases 3.4 y 11.1), así que un disco que tarde o falte no bloquea el arranque.  
+- Los discos extra usan `nofail` en `/etc/fstab` (Fases 3.4 y 12.1), así que un disco que tarde o falte no bloquea el arranque.  
 **Paso 2: que Docker espere al disco de datos.** Solo importa si montaste `/srv` en un disco aparte (Fase 3.4). Sin esto, tras un corte Docker podría arrancar antes de que el disco esté montado y crear carpetas vacías en su lugar. Es inofensivo si `/srv` está en el mismo disco del sistema:  
 ```  
 sudo mkdir -p /etc/systemd/system/docker.service.d  
@@ -1505,11 +2065,11 @@ cat /var/log/post-arranque.log
  sudo systemctl status post-arranque.service  
    
 ```  
-Debes ver la respuesta `OK` de DuckDNS y todos los contenedores con estado `Up`. La prueba definitiva es la del UPS (13.8): desenchufa el UPS, deja que la Pi se apague, vuelve a conectarlo y comprueba que, sin tocar nada, tus servicios abren de nuevo desde datos móviles.  
+Debes ver la respuesta `OK` de DuckDNS y todos los contenedores con estado `Up`. La prueba definitiva es la del UPS (14.8): desenchufa el UPS, deja que la Pi se apague, vuelve a conectarlo y comprueba que, sin tocar nada, tus servicios abren de nuevo desde datos móviles.  
 **Dos casos que el script no cubre.**  
 - Si usas **coturn** (Nextcloud Talk, Fase 8.9), su `--external-ip` es fijo: si tu IP pública cambió, hay que actualizarla a mano en su `docker-compose.yml` y reiniciar el contenedor.  
-- Si usas **TeraBox** (Fase 11.8), la cookie caduca por su cuenta; un apagón no la afecta, pero comprueba que sigue valiendo.  
-**Comprobación de la Fase 13**  
+- Si usas **TeraBox** (Fase 12.8), la cookie caduca por su cuenta; un apagón no la afecta, pero comprueba que sigue valiendo.  
+**Comprobación de la Fase 14**  
 - Sistema actualizado y sin paquetes pendientes.  
 - Imágenes de Docker actualizadas y servicios funcionando.  
 - Temperatura normal y `get_throttled` en `0x0`.  
@@ -1517,7 +2077,7 @@ Debes ver la respuesta `OK` de DuckDNS y todos los contenedores con estado `Up`.
 - La Pi y el router están en un UPS (o al menos en un protector de picos) y `upsc miups ups.status` responde `OL`.  
 - Probaste desenchufar el UPS y la Pi se apagó sola de forma limpia.  
 - Tras `sudo reboot`, `/var/log/post-arranque.log` muestra DuckDNS en `OK` y todos los contenedores `Up`.  
-**FASE 14: Problemas frecuentes**  
+**FASE 15: Problemas frecuentes**  
 Antes de nada: casi todo se resuelve mirando los registros del servicio (`docker compose logs --tail 100`) y comprobando qué fase previa quedó a medias.  
 **No puedo entrar por SSH**  
 - Comprueba que la Pi está encendida y con el cable conectado: `ping 192.168.1.50`.  
@@ -1534,7 +2094,7 @@ Antes de nada: casi todo se resuelve mirando los registros del servicio (`docker
 - Comprueba que el servicio de destino está funcionando antes de pedir el certificado.  
 - Si falla repetidamente, espera un rato: Let's Encrypt limita los intentos fallidos. Mientras tanto, la alternativa es el certificado comodín con DNS Challenge (Fase 7.8).  
 **«502 Bad Gateway» al abrir un sitio**  
-NPM no consigue hablar con el servicio. Revisa: que el contenedor esté levantado (`docker compose ps`), que el puerto en el Proxy Host sea el correcto (Nextcloud 8080, Immich 2283, webs 8081+), que el esquema sea `http` y que la IP de destino sea la de la Pi.  
+NPM no consigue hablar con el servicio. Revisa: que el contenedor esté levantado (`docker compose ps`), que el puerto en el Proxy Host sea el correcto (Nextcloud 8080, Immich 2283, Navidrome 4533, webs 8081+), que el esquema sea `http` y que la IP de destino sea la de la Pi.  
 **Nextcloud: «Acceso mediante un dominio no confiable»**  
 Falta el dominio en la lista de confianza. Añádelo:  
 ```  
@@ -1556,6 +2116,24 @@ Comprueba que pegaste el bloque de la pestaña **Advanced** del Proxy Host (Fase
 - Comprueba que la URL del servidor es `https://fotos.minube.duckdns.org` y que el celular tiene conexión.  
 **Immich: la búsqueda inteligente o las caras tardan mucho**  
 Es normal en una Pi: procesa miles de fotos poco a poco. Déjala trabajar; puedes ver el avance en **Administración → Trabajos**. Si el contenedor de aprendizaje automático se reinicia sin parar, mira `docker compose logs immich-machine-learning` y `docker stats`: probablemente falta RAM.  
+**Navidrome: la biblioteca está vacía o no encuentra la música**  
+- `cd /srv/docker/navidrome && docker compose logs --tail 100 navidrome`. Si aparece `permission denied`, el contenedor no puede leer `/srv/musica`: `sudo chown -R 1000:1000 /srv/musica` (ajusta al UID/GID de `id -u`/`id -g`) o `sudo chmod -R a+rX /srv/musica`.  
+- Confirma el montaje: `docker inspect navidrome | grep -A5 Mounts` debe mostrar `/srv/musica` en `/music`.  
+- Fuerza un escaneo: `docker compose restart` o **Scan media library** en la administración.  
+- Revisa que los archivos tengan etiquetas y formatos compatibles; un archivo corrupto o un formato raro puede fallar.  
+**Navidrome: una canción no suena o se corta**  
+- En la web, mira `docker compose logs --tail 100 navidrome`; si hay errores de `ffmpeg`, el archivo puede estar dañado o el formato no es compatible.  
+- En el celular, baja la calidad a 192-256 kbps: el FLAC por datos móviles puede cortarse.  
+- Si varios clientes convierten audio a la vez, la CPU de la Pi se satura; limita los streams simultáneos.  
+**Navidrome: la app no conecta**  
+- Usa `https://musica.minube.duckdns.org` (o `http://192.168.1.50:4533` con VPN), sin `/music` al final.  
+- Comprueba que el Proxy Host apunta a `192.168.1.50:4533` y que el certificado es válido.  
+- Algunas apps piden «usuario» y «contraseña»; usa la cuenta normal, no la de administrador.  
+- Si cambiaste la contraseña, vuelve a iniciar sesión en la app.  
+**Navidrome: álbumes duplicados o desordenados**  
+- Casi siempre son etiquetas inconsistentes: revisa artista del álbum, artista de la pista, álbum y año con MusicBrainz Picard.  
+- Evita tener la misma canción en dos carpetas; Navidrome la mostrará dos veces.  
+- Después de corregir, fuerza un escaneo completo.  
 **La VPN no conecta (sin «handshake»)**  
 **1.** `sudo systemctl status wg-quick@wg0` debe estar `active`.  
 **2.** El reenvío del puerto **UDP** 51820 debe existir en el router.  
@@ -1574,14 +2152,14 @@ Mira `cat ~/duckdns/duck.log`: debe decir `OK`. Si dice `KO`, revisa el nombre y
 **El disco se llena**  
 ```  
 df -h /  
- sudo du -sh /srv/docker/* /srv/www 2>/dev/null  
+ sudo du -sh /srv/docker/* /srv/www /srv/musica 2>/dev/null  
  docker system df  
  docker image prune -f  
    
 ```  
-Lo que más crece es la librería de Immich y los archivos de Nextcloud. Si el SSD se queda corto, es momento de uno más grande (clona o restaura con restic).  
+Lo que más crece es la librería de Immich, los archivos de Nextcloud y la música de Navidrome. Si el SSD se queda corto, es momento de uno más grande (clona o restaura con restic).  
 **Tras un apagón algo no arrancó**  
-Si todavía no tienes UPS, mira la sección 13.8 para que no se repita.  
+Si todavía no tienes UPS, mira la sección 14.8 para que no se repita.  
 ```  
 docker ps -a  
  cd /srv/docker/SERVICIO && docker compose up -d  
@@ -1594,7 +2172,7 @@ Si en la Fase 0.4 descubriste que tu operador comparte la IP pública, abrir pue
 **1. Pedir una IP pública a tu operador** (algunos la ofrecen gratis o con un costo mensual). Si la consigues, sigue la guía normal.  
 **2. Tailscale** para el acceso privado (tu Drive, tus fotos y el SSH, solo para ti y tu gente).  
 **3. Cloudflare Tunnel** para publicar páginas web a todo el mundo.  
-Con el plan B **no usas** PiVPN (Fase 6) ni el reenvío de puertos (Fase 5.5): Tailscale hace de VPN y el túnel de Cloudflare hace de puerta de entrada. Lo demás (Docker, Nextcloud, Immich, webs, copias) sirve igual.  
+Con el plan B **no usas** PiVPN (Fase 6) ni el reenvío de puertos (Fase 5.5): Tailscale hace de VPN y el túnel de Cloudflare hace de puerta de entrada. Lo demás (Docker, Nextcloud, Immich, Navidrome, webs, copias) sirve igual.  
 **A.1 Tailscale: tu red privada sin abrir puertos**  
 En la Pi:  
 ```  
@@ -1614,7 +2192,7 @@ curl 'https://www.duckdns.org/update?domains=minube&token=TU_TOKEN&ip=100.X.Y.Z'
    
 ```  
 **3.** En NPM, crea el certificado comodín con DNS Challenge de DuckDNS (Fase 7.8) y úsalo en tus Proxy Hosts.  
-**4.** Instala Nextcloud (Fase 8) e Immich (Fase 9) igual que en la guía. Los usuarios entran por `https://cloud.minube.duckdns.org` y `https://fotos.minube.duckdns.org` **con Tailscale activo**. La app de Immich del celular funciona igual con esa URL.  
+**4.** Instala Nextcloud (Fase 8), Immich (Fase 9) y Navidrome (Fase 10) igual que en la guía. Los usuarios entran por `https://cloud.minube.duckdns.org`, `https://fotos.minube.duckdns.org` y `https://musica.minube.duckdns.org` **con Tailscale activo**. La app de Immich del celular funciona igual con esa URL.  
 **A.3 Cloudflare Tunnel: páginas web públicas**  
 Para que tus **webs** sean públicas sin abrir puertos, necesitas un **dominio propio** gestionado en Cloudflare (DuckDNS no sirve para esto). Úsalo solo para webs, no para fotos ni para archivos pesados: las condiciones de uso de Cloudflare restringen el tráfico de archivos grandes y vídeo por su proxy.  
 **1.** En el panel de Cloudflare, entra a **Zero Trust → Networks → Tunnels** (el nombre del menú puede variar) y crea un túnel. Copia el **token**.  
@@ -1669,11 +2247,13 @@ docker compose up -d       # iniciar
 ```  
 /srv/docker/npm        -> proxy, panel en http://192.168.1.50:81  
  /srv/docker/nextcloud  -> Drive, puerto 8080, https://cloud.minube.duckdns.org  
- /srv/docker/immich     -> fotos, puerto 2283, https://fotos.minube.duckdns.org  
- /srv/docker/web        -> contenedores de webs, puertos 8081+  
- /srv/docker/code-server -> IDE web, puerto 8443, Anexo E  
- /srv/www/<sitio>       -> archivos de cada web  
- /srv/docker/coturn     -> TURN para Talk (opcional)  
+ /srv/docker/immich     -> fotos, puerto 2283, https://fotos.minube.duckdns.org  
+ /srv/docker/navidrome -> música, puerto 4533, https://musica.minube.duckdns.org  
+ /srv/docker/web        -> contenedores de webs, puertos 8081+  
+ /srv/docker/code-server -> IDE web, puerto 8443, Anexo E  
+ /srv/www/<sitio>       -> archivos de cada web  
+ /srv/musica            -> biblioteca de música de Navidrome  
+ /srv/docker/coturn     -> TURN para Talk (opcional)  
    
 ```  
 **PiVPN**  
@@ -1733,13 +2313,13 @@ sudo ufw status verbose
 ```  
 **Puertos de un vistazo**  
 - Abiertos en el router: 80/TCP, 443/TCP, 51820/UDP y, si usas Talk, 3478 TCP/UDP y 49160 a 49200/UDP.  
-- Nunca reenviar: 22, 81, 8080, 2283, 8081, 8443 y similares.  
+- Nunca reenviar: 22, 81, 8080, 2283, 4533, 8081, 8443 y similares.  
 **ANEXO C: Checklist final**  
 Revisa que todo esto esté en verde antes de dar la guía por terminada.  
 **Base**  
 - La Pi arranca desde el SSD, con fuente oficial y buena refrigeración.  
 - IP fija (`hostname -I` siempre igual) y entrada por SSH con llave.  
-- Docker funciona sin `sudo` y las carpetas `/srv/docker` y `/srv/www` existen.  
+- Docker funciona sin `sudo` y las carpetas `/srv/docker`, `/srv/www` y `/srv/musica` existen.  
 - La Pi y el router están en un UPS (o al menos en un protector de picos) y el apagado automático está probado.  
 - Tras un reinicio, la Pi levanta sola todos los servicios y actualiza DuckDNS (`/var/log/post-arranque.log`).  
 **Red y acceso**  
@@ -1750,11 +2330,12 @@ Revisa que todo esto esté en verde antes de dar la guía por terminada.
 **Servicios**  
 - `https://cloud.minube.duckdns.org` abre con candado y puedes subir y bajar archivos.  
 - `https://fotos.minube.duckdns.org` abre con candado y el celular sube fotos solo.  
+- `https://musica.minube.duckdns.org` abre con candado y suena un álbum de tu biblioteca.  
 - `https://blog.minube.duckdns.org` abre con candado desde datos móviles.  
-- Nextcloud, Immich y NPM tienen administrador y usuario normal separados.  
+- Nextcloud, Immich, Navidrome y NPM tienen administrador y usuario normal separados.  
 **Seguridad**  
 - 2FA activo en Nextcloud y códigos de respaldo guardados.  
-- Puertos 22, 81, 2283, 8080, 8081 y 8443 cerrados desde fuera.  
+- Puertos 22, 81, 2283, 4533, 8080, 8081 y 8443 cerrados desde fuera.  
 - `sudo ufw status` activo y los `.env` con permisos `600`.  
 - Contraseñas únicas en el gestor.  
 **Copias y mantenimiento**  
@@ -1763,7 +2344,7 @@ Revisa que todo esto esté en verde antes de dar la guía por terminada.
 - Hay (o planeas) una copia fuera de casa.  
 - (Opcional) La copia extra a TeraBox funciona y probaste restaurar desde ella.  
 - Recordatorio mensual para actualizar sistema e imágenes.  
-Si todo está marcado, tu nube personal está lista: tu propio Drive, tus propias fotos, tus webs y tu VPN, funcionando en una Raspberry Pi.  
+Si todo está marcado, tu nube personal está lista: tu propio Drive, tus fotos, tu música, tus webs y tu VPN, funcionando en una Raspberry Pi.  
 **ANEXO D: IA local en la Raspberry Pi (opcional)**  
 Este anexo es **opcional** y no forma parte del checklist final. Sirve para montar un asistente de IA que corre en tu propia Pi: sin enviar tus textos a ningún servicio externo y sin depender de internet. Antes de empezar, conviene tener claras las expectativas.  
 **D.1 Qué esperar de verdad**  
@@ -1776,7 +2357,7 @@ Es útil para resúmenes cortos, respuestas simples, redactar borradores, clasif
 - **Pi 5 con 8 GB de RAM** como mínimo recomendado. Con 4 GB solo caben modelos muy pequeños (menos de 1B) y, junto a Nextcloud e Immich, es mejor no intentarlo.  
 - La IA **compite por RAM y CPU** con Nextcloud e Immich (el aprendizaje automático de Immich ya es pesado). Si ambos trabajan a la vez, todo se vuelve lento.  
 - Los modelos se guardan en el SSD (nunca en una microSD) y ocupan de 1 a varios GB cada uno.  
-Para cuidar la Pi: tener cargado **un solo modelo a la vez**, descargarlo de la memoria cuando no se usa, evitar usarla mientras Immich procesa muchas fotos, y vigilar con `free -h`, `docker stats` y `vcgencmd measure_temp` (Fase 13.4).  
+Para cuidar la Pi: tener cargado **un solo modelo a la vez**, descargarlo de la memoria cuando no se usa, evitar usarla mientras Immich procesa muchas fotos, y vigilar con `free -h`, `docker stats` y `vcgencmd measure_temp` (Fase 14.4).  
 **D.3 Instalación con Docker (Ollama + Open WebUI)**  
 **Ollama** es el programa que ejecuta los modelos; **Open WebUI** es una página web tipo chat para usarlos.  
 ```  
@@ -1847,7 +2428,7 @@ proxy_read_timeout 600s;
 ```  
 Los tiempos largos son necesarios porque las respuestas son lentas. Si lo publicas, protégelo además con una **Access List** (Fase 7.7) y no dejes abierto el registro de usuarios. Sé consciente de que estás exponiendo a internet una aplicación que consume mucha CPU: cualquiera que consiga entrar puede dejar tu Pi lenta.  
 **D.7 Importante: excluir los modelos de las copias**  
-Los modelos pesan varios GB y se pueden volver a descargar. Si no los excluyes, restic los copiará cada noche y los subirá también a TeraBox si usas la sección 11.8. Añade la exclusión al script de copia:  
+Los modelos pesan varios GB y se pueden volver a descargar. Si no los excluyes, restic los copiará cada noche y los subirá también a TeraBox si usas la sección 12.8. Añade la exclusión al script de copia:  
 ```  
 sudo sed -i 's|--exclude /srv/docker/immich/postgres|--exclude /srv/docker/immich/postgres --exclude /srv/docker/ia/ollama|' /usr/local/bin/backup-nube.sh  
  grep 'restic backup' /usr/local/bin/backup-nube.sh  
@@ -1878,7 +2459,7 @@ Revisa las notas de versión de Open WebUI antes de actualizar, porque cambia r�
 **ANEXO E: IDE de código abierto en el navegador con Code Server (opcional)**  
 Este anexo instala **Code Server**, un entorno de desarrollo basado en Visual Studio Code que funciona desde el navegador. Puedes editar archivos, abrir una terminal, trabajar con Git e instalar extensiones sin tener que instalar el editor en cada computador. El servidor y tus proyectos permanecen en la Raspberry Pi.  
 Code Server es un proyecto de código abierto. No es el Visual Studio Code de escritorio ejecutándose por control remoto, y no todas las extensiones del Marketplace de Microsoft son compatibles. Usa el registro de extensiones que ofrece Code Server y comprueba la compatibilidad de cada extensión.  
-Este anexo es opcional y no cambia las Fases 0 a 14. Está pensado para una sola persona y proyectos pequeños o medianos. La Pi comparte CPU y RAM entre todos los servicios: compilar proyectos grandes o ejecutar muchos servidores de desarrollo a la vez puede ralentizar Nextcloud, Immich y el resto de la nube.  
+Este anexo es opcional y no cambia las Fases 0 a 15. Está pensado para una sola persona y proyectos pequeños o medianos. La Pi comparte CPU y RAM entre todos los servicios: compilar proyectos grandes o ejecutar muchos servidores de desarrollo a la vez puede ralentizar Nextcloud, Immich, Navidrome y el resto de la nube.  
 **E.1 Requisitos y dirección**  
 - Haber completado las Fases 0 a 7, especialmente Docker, WireGuard y Nginx Proxy Manager.  
 - Raspberry Pi OS de 64 bits. Compruébalo con `uname -m`: en una Pi ARM64 debe aparecer `aarch64`. La imagen oficial de Code Server publicada en GHCR dispone de arquitectura `arm64`; no uses esta imagen oficial en una instalación de 32 bits (`armv7l`).  
@@ -2047,12 +2628,12 @@ proxy_read_timeout 3600s;
 Guarda y prueba `https://code.minube.duckdns.org` desde datos móviles. WebSockets debe estar activado para que el editor y la terminal se comuniquen correctamente con el servidor.  
 No abras ni reenvíes el puerto 8443 en el router. Desde internet el tráfico debe entrar por los puertos 80/443 que ya usa NPM, y NPM debe enviar las peticiones al puerto 8443 de la red local. Si no necesitas acceso público, no crees este Proxy Host: usa WireGuard.  
 **E.9 Copias de seguridad y restauración**  
-No tienes que modificar `/usr/local/bin/backup-nube.sh`. El script de la Fase 11 ya copia `/srv/docker` completo y solo excluye las bases de datos de Nextcloud e Immich. Por tanto, incluirá:  
+No tienes que modificar `/usr/local/bin/backup-nube.sh`. El script de la Fase 12 ya copia `/srv/docker` completo y solo excluye las bases de datos de Nextcloud e Immich (y la caché de Navidrome, que se regenera). Por tanto, incluirá:  
 - tus proyectos de `/srv/docker/code-server/projects`;  
 - la configuración y contraseña de Code Server;  
 - las extensiones y preferencias guardadas en `/srv/docker/code-server/local`;  
 - el `Dockerfile` y el `docker-compose.yml`, si los creaste.  
-La contraseña del IDE queda dentro de un archivo de configuración. Como el repositorio restic está cifrado, conserva la contraseña del repositorio fuera de la Pi y protege el disco de copias (Fase 11.2). No excluyas `/srv/docker/code-server` del respaldo.  
+La contraseña del IDE queda dentro de un archivo de configuración. Como el repositorio restic está cifrado, conserva la contraseña del repositorio fuera de la Pi y protege el disco de copias (Fase 12.2). No excluyas `/srv/docker/code-server` del respaldo.  
 Si necesitas restaurarlo, recupera `/srv/docker/code-server` desde restic, devuelve la propiedad de las carpetas al UID 1000 y levanta el servicio:  
 ```  
 sudo chown -R 1000:1000 /srv/docker/code-server  
@@ -2098,4 +2679,214 @@ sudo rm -rf /srv/docker/code-server
 - Desde fuera de casa puedes entrar con WireGuard activado.  
 - Si publicaste `code.minube.duckdns.org`, HTTPS funciona, WebSockets está activo y la Access List protege el acceso.  
 - El puerto 8443 no está reenviado en el router.  
-- La copia restic incluye `/srv/docker/code-server` y probaste recuperar un proyecto.  
+- La copia restic incluye `/srv/docker/code-server` y probaste recuperar un proyecto.
+
+**ANEXO F: Docker desde el navegador con Portainer (opcional)**  
+Este anexo instala **Portainer CE**, un panel web para administrar Docker desde el navegador. Es opcional: la nube funciona sin él y no sustituye a los archivos `docker-compose.yml`. Los compose de `/srv/docker` siguen siendo la fuente de verdad; Portainer sirve para ver el estado, revisar registros, abrir una consola y hacer operaciones del día a día.
+
+**Aviso de seguridad:** Portainer monta el socket de Docker (`/var/run/docker.sock`). Quien pueda entrar al panel puede controlar todos los contenedores y, en la práctica, ejecutar comandos como root en la Pi. Trátalo como una llave maestra: solo desde tu red o con la VPN activada.
+
+**F.1 Qué es y qué puedes hacer**  
+Portainer es una aplicación web que habla con el Docker de la Pi. Desde el navegador puedes:
+- Ver los **contenedores** en ejecución y parados, con su estado, puertos y consumo.
+- Abrir los **logs** de un contenedor y entrar a su **consola**.
+- Arrancar, parar y reiniciar contenedores.
+- Ver **imágenes**, **volúmenes** y **redes** de Docker.
+- Crear y editar **stacks** (proyectos de Docker Compose).
+- Consultar **eventos** y cambiar ajustes del panel.
+
+No es Docker Desktop ni un escritorio remoto: es un panel de administración. No necesitas instalar nada en tu computador; funciona en el navegador del celular o del portátil.
+
+**Nota de versión:** a la fecha de esta guía, Portainer CE 2.45 LTS es la línea estable de Community Edition y recibe parches de seguridad hasta mayo de 2027. Portainer 3.x es Kubernetes-first y no tiene edición CE. Para Docker en una Raspberry, 2.45 LTS es suficiente. Si lees esto mucho después, revisa el estado en `portainer.io`.
+
+**F.2 Requisitos y recursos**  
+- Haber completado las Fases 0 a 4 (sistema, Docker y carpetas).
+- Recomendable: Fases 6 y 7 (VPN y proxy) para entrar desde fuera con seguridad.
+- Raspberry Pi OS de 64 bits. Comprueba con `uname -m`: debe decir `aarch64`.
+- El puerto **9443** libre. Compruébalo con:
+  ```bash
+  sudo ss -tlnp | grep 9443
+  ```
+  Si no devuelve nada, está libre.
+- Portainer consume del orden de 100 MB de RAM en reposo. En una Pi de 4 GB con Nextcloud e Immich, cabe, pero vigila `free -h` y `docker stats`.
+- No necesita una base de datos externa: guarda su configuración en `/srv/docker/portainer/data`.
+
+**F.3 Instalar Portainer**  
+Crea la carpeta y el archivo:
+```bash
+mkdir -p /srv/docker/portainer
+cd /srv/docker/portainer
+nano docker-compose.yml
+```
+Si `/srv` pertenece a root, usa `sudo mkdir -p` y ajusta el propietario como en la Fase 3.4.
+
+Pega:
+```yaml
+services:
+  portainer:
+    image: portainer/portainer-ce:lts
+    container_name: portainer
+    restart: unless-stopped
+    ports:
+      - "9443:9443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/data
+    environment:
+      - TZ=America/Bogota
+```
+Qué hace cada parte:
+- `ports`: publica el panel en el puerto **9443** con HTTPS. No publiques el 8000 ni el 9000; no los necesitas.
+- `/var/run/docker.sock`: es el canal por el que Portainer controla Docker. Es potente y sensible.
+- `./data:/data`: guarda usuarios, ajustes y credenciales en `/srv/docker/portainer/data`. Así el script de restic de la Fase 12 lo copia sin cambiar nada.
+- `TZ`: pone la hora de Bogotá en los registros. Cámbiala si estás en otra zona.
+
+Inicia y comprueba:
+```bash
+docker compose up -d
+docker compose ps
+```
+Debe aparecer `portainer` en estado `Up`.
+
+**F.4 Primer acceso**  
+Desde un equipo de tu red local, o con la VPN activada, abre:
+```text
+https://192.168.1.50:9443
+```
+El certificado es autofirmado; el navegador mostrará un aviso. Acepta la excepción para continuar.
+
+En versiones recientes, Portainer pide un **token de configuración** para crear el primer administrador. Sácalo de los registros:
+```bash
+docker logs portainer 2>&1 | grep setup_token
+```
+Copia el valor que aparece después de `setup_token=` y úsalo en la pantalla. Crea el administrador **en los primeros 5 minutos**; si el tiempo expira, reinicia el contenedor y busca el token nuevo:
+```bash
+docker restart portainer
+docker logs portainer 2>&1 | grep setup_token
+```
+Consejos para la cuenta:
+- No uses `admin` como nombre de usuario; elige uno menos obvio.
+- Usa una contraseña de al menos 12 caracteres, única, guardada en tu gestor.
+- Cuando termine el asistente, elige el entorno **local** y pulsa **Get Started**.
+- Si aparece **Edge Compute**, pulsa **Skip**; no lo necesitas para una sola Pi. Si ya está activo, puedes desactivarlo en **Settings → Edge Compute**.
+
+**F.5 Recorrido y uso diario**  
+- **Dashboard**: resumen de contenedores, stacks e imágenes.
+- **Containers**: lista de contenedores. Al entrar en uno tienes **Logs**, **Inspect**, **Stats**, **Console**, **Restart**, **Stop** y **Remove**.
+- **Stacks**: proyectos de Docker Compose. Aquí verás los que Portainer creó; los externos aparecen como «Limited» (ver F.6).
+- **Images**: imágenes descargadas. Puedes borrar las que no uses, pero revisa antes.
+- **Volumes**: datos persistentes. **No borres un volumen si no sabes qué contiene**: puede ser la base de datos de Nextcloud o las fotos de Immich.
+- **Networks**: redes de Docker. Normalmente no hace falta tocarlas.
+- **Events**: historial de lo que pasa en Docker.
+- **Settings**: autenticación, usuarios, sesiones y otras opciones.
+
+Operaciones típicas:
+- Reiniciar Nextcloud: **Containers → nextcloud-app → Restart**.
+- Ver por qué un servicio no arranca: **Containers → servicio → Logs**.
+- Entrar a una consola: **Containers → servicio → Console** (si la imagen tiene shell).
+- Comprobar el consumo: **Containers → servicio → Stats**.
+- Actualizar un servicio: no uses **Recreate** a ciegas. Entra por SSH a su carpeta y ejecuta `docker compose pull && docker compose up -d`; luego comprueba en Portainer que quedó `Up`.
+
+**Cuidado con estas acciones:**
+- **Remove volume**: borra datos. Úsalo solo si tienes copia y sabes que ese volumen ya no se necesita.
+- **Prune**: elimina imágenes, redes o volúmenes sin uso. Puede borrar algo que pensabas reutilizar. Lee siempre el mensaje.
+- **Kill**: corta el contenedor de golpe. Prefiere **Stop** o `docker compose down` cuando puedas.
+
+**F.6 Qué pasa con los servicios que ya tienes**  
+Portainer descubre los contenedores que ya creaste con Docker Compose, pero **no tiene el archivo compose original** de los stacks creados fuera de él. Por eso, en **Stacks** aparecerán con el aviso «This stack was created outside of Portainer. Control over this stack is limited»:
+- Puedes ver los contenedores, arrancarlos, pararlos, reiniciarlos, abrir logs y consola.
+- **No puedes editar el `docker-compose.yml`, las variables de entorno ni hacer prune de servicios desde el panel.**
+- El stack `portainer` también puede aparecer como «Limited»; es normal, porque Portainer no se gestiona a sí mismo.
+
+No es un error ni hay que borrar nada. La forma de trabajar sigue siendo la misma:
+1. Editas el archivo en `/srv/docker/SERVICIO/docker-compose.yml` por SSH.
+2. Ejecutas `docker compose up -d` dentro de esa carpeta.
+3. Portainer muestra el resultado y te sirve para comprobar estado y logs.
+
+Si algún día quieres que un stack quede gestionado por Portainer, tendrías que recrearlo desde **Stacks → Add stack** con el mismo contenido. Eso puede recrear los contenedores y, si los volúmenes o las rutas no están bien, provocar pérdida de datos. **No lo hagas sin una copia reciente y sin leer la Fase 12.** Para esta guía, lo recomendable es dejar los stacks como están y usar Portainer como panel de control.
+
+Si creas un stack nuevo desde Portainer, su definición vivirá en la base de datos de Portainer (`/srv/docker/portainer/data`) y no en `/srv/docker`. Funciona, pero para no depender del panel guarda también una copia del YAML en `/srv/docker` o usa el flujo normal con archivos.
+
+**F.7 Seguridad**  
+- **No reenvíes el puerto 9443 en el router.** El panel debe abrirse solo desde la red local o con WireGuard/Tailscale activos.
+- **UFW no filtra los puertos que publica Docker.** Aunque tengas UFW activo, la protección real del 9443 es que el router no lo reenvíe.
+- Usa una contraseña larga y única, y un usuario administrador que no sea `admin`.
+- En **Settings → Authentication**, revisa la duración de la sesión y el mínimo de contraseña. No desactives la autenticación.
+- **Portainer CE no tiene 2FA nativo.** La protección principal es la VPN. Si decides publicarlo con NPM, añade una **Access List** (Fase 7.7) y no lo dejes abierto a Internet; para 2FA real necesitarías un proveedor externo (OAuth/LDAP), que queda fuera de este anexo.
+- Desactiva **Edge Compute** si no lo usas.
+- Mantén la imagen actualizada y revisa las notas de versión. El socket de Docker es equivalente a root: no instales imágenes ni stacks de sitios que no confíes.
+
+**F.8 Copias y restauración**  
+El script de la Fase 12 copia `/srv/docker`, así que incluye `/srv/docker/portainer/data` sin cambios. No tienes que modificar `backup-nube.sh`.
+
+- La base de datos de Portainer es pequeña y se copia en caliente. Si alguna vez no restaura limpia, puedes recrear el contenedor y el usuario: **los servicios de la nube no dependen de Portainer**.
+- Si quieres una copia totalmente consistente, detén Portainer antes de una copia manual (`docker compose stop`) y vuelve a levantarlo después (`docker compose up -d`).
+- Para restaurar: recupera `/srv/docker/portainer` desde restic, entra en la carpeta y ejecuta `docker compose up -d`. Tus contenedores, volúmenes y stacks de otros servicios siguen intactos.
+- Si creaste stacks desde Portainer, sus definiciones están en `data`; la copia las incluye. Aun así, conserva los YAML importantes fuera del panel.
+
+**F.9 Actualizar y eliminar**  
+Para actualizar:
+```bash
+cd /srv/docker/portainer
+docker compose pull
+docker compose up -d
+```
+La etiqueta `lts` sigue la línea de soporte a largo plazo. Si prefieres una versión exacta, cambia `:lts` por un número (por ejemplo, `:2.45.2`) y actualízalo a mano cuando quieras.
+
+Para dejar de usar Portainer:
+```bash
+cd /srv/docker/portainer
+docker compose down
+```
+Eso detiene y elimina solo el contenedor de Portainer; no toca Nextcloud, Immich, NPM ni sus volúmenes. Si además quieres borrar su configuración:
+```bash
+sudo rm -rf /srv/docker/portainer
+```
+No ejecutes `docker system prune --volumes` para «limpiar»: puede borrar datos de otros servicios.
+
+**F.10 Alternativa: Dockge (solo si quieres editar compose desde el navegador)**  
+Portainer es un panel completo, pero no edita los stacks externos. Si lo que buscas es **editar tus `docker-compose.yml` actuales** desde el navegador, puedes usar **Dockge**, más ligero y centrado en Compose.
+
+Crea `/srv/docker/dockge/docker-compose.yml`:
+```yaml
+services:
+  dockge:
+    image: louislam/dockge:1
+    container_name: dockge
+    restart: unless-stopped
+    ports:
+      - "5001:5001"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/app/data
+      - /srv/docker:/srv/docker
+    environment:
+      - DOCKGE_STACKS_DIR=/srv/docker
+      - PUID=1000
+      - PGID=1000
+```
+Inicia con `docker compose up -d` y abre `http://192.168.1.50:5001` desde la LAN o la VPN. La primera vez te pide crear el usuario administrador.
+
+Detalles importantes:
+- Las rutas de los volúmenes deben ser **idénticas dentro y fuera** del contenedor (`/srv/docker:/srv/docker`). Si cambias una, los stacks pueden escribirse en el lugar equivocado.
+- `PUID` y `PGID` deben coincidir con tu usuario (`id -u` y `id -g`; normalmente `1000`). Así los archivos que edite Dockge no quedan como root.
+- Dockge detecta las carpetas de `/srv/docker` que tengan un compose y las muestra como stacks. Haz una copia con restic antes de la primera prueba y prueba primero con un stack que no sea crítico (por ejemplo, `web`).
+- No uses Portainer y Dockge a la vez para editar el mismo stack: pueden pisarse los cambios.
+- Dockge no ofrece 2FA en su interfaz. Aplica las mismas reglas: solo LAN/VPN, no reenviar el 5001, contraseña fuerte y revisar el mantenimiento del proyecto.
+
+**Si algo falla**  
+- **No abre el panel:** comprueba `docker compose ps`, `docker logs portainer` y que el puerto 9443 no esté ocupado. Desde fuera, confirma que la VPN está activa y que el 9443 no se reenvía.
+- **El token de configuración caducó:** `docker restart portainer` y vuelve a buscarlo en los logs. Tienes 5 minutos.
+- **Un stack aparece como Limited:** es lo esperado en los stacks creados fuera de Portainer. No lo borres; edita el compose en `/srv/docker`.
+- **Dockge no ve un stack:** confirma que la carpeta está dentro de `/srv/docker`, que tiene un `docker-compose.yml` o `compose.yaml` y que las rutas del volumen coinciden.
+- **Dockge da errores de permisos:** revisa `PUID`/`PGID` y el propietario de `/srv/docker` (`ls -ld /srv/docker`).
+
+**Comprobación del Anexo F**  
+- `docker compose ps` muestra `portainer` en ejecución.
+- `https://192.168.1.50:9443` abre desde la LAN o con la VPN, y no desde datos móviles sin VPN.
+- El puerto 9443 **no** está reenviado en el router.
+- Ves Nextcloud, Immich, NPM y los demás contenedores en **Containers**.
+- Puedes abrir los logs y la consola de un contenedor de prueba y reiniciarlo.
+- `/srv/docker/portainer/data` existe y está incluido en la copia de restic.
+- Entiendes que los stacks creados fuera de Portainer aparecen como «Limited» y que los compose se siguen editando en `/srv/docker`.
+- (Si usas Dockge) ves tus stacks, editaste uno de prueba y confirmaste que el cambio se aplica; hiciste copia antes.  

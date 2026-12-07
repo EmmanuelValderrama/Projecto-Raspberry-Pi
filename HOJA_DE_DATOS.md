@@ -22,7 +22,7 @@ Plantilla para reunir en un solo lugar los datos de tu instalación: hardware, r
 |---|---|---|---|---|
 | Raspberry Pi | ________ (Pi 4 / Pi 5) | ________ | ________ | ________ |
 | RAM | ________ GB | — | — | ________ |
-| SSD del sistema | ________ GB / marca | ________ | ________ | ________ |
+| Medio de arranque (SSD o microSD) | ________ GB / marca | ________ | ________ | SSD USB recomendado; microSD solo para pruebas |
 | Adaptador o carcasa | ________ | ________ | ________ | USB 3.0 / NVMe |
 | Fuente de alimentación | ________ W | ________ | ________ | Oficial |
 | Refrigeración | ________ | ________ | ________ | ________ |
@@ -112,6 +112,7 @@ Plantilla para reunir en un solo lugar los datos de tu instalación: hardware, r
 |---|---|---|---|---|
 | `cloud.________` | `http://________:8080` | Sí / No | ________ | Nextcloud |
 | `fotos.________` | `http://________:2283` | Sí / No | ________ | Immich |
+| `musica.________` | `http://________:4533` | Sí / No | ________ | Navidrome |
 | `blog.________` | `http://________:8081` | Sí / No | ________ | Web |
 | `code.________` (opcional) | `http://________:8443` | Sí / No | ________ | Code Server |
 | ________ | ________ | ________ | ________ | ________ |
@@ -125,6 +126,7 @@ Plantilla para reunir en un solo lugar los datos de tu instalación: hardware, r
 | Nginx Proxy Manager | `npm` | `/srv/docker/npm` | `data`, `letsencrypt` | ________ |
 | Nextcloud | `nextcloud-app`, `nextcloud-db`, `nextcloud-redis` | `/srv/docker/nextcloud` | `html`, `db`, `.env` | ________ |
 | Immich | `immich-server`, `immich-machine-learning`, `database`, `redis` | `/srv/docker/immich` | `library`, `postgres`, `.env` | ________ |
+| Navidrome | `navidrome` | `/srv/docker/navidrome` | `data`, `backups`, `/srv/musica` | Música propia |
 | Web(s) | `web-________` | `/srv/docker/web` | `/srv/www/________` | ________ |
 | Code Server (opcional) | `code-server` | `/srv/docker/code-server` | `config`, `local`, `projects` | ________ |
 | Ollama + Open WebUI (opcional) | `ollama`, `open-webui` | `/srv/docker/ia` | `ollama`, `open-webui` | ________ |
@@ -137,6 +139,7 @@ Plantilla para reunir en un solo lugar los datos de tu instalación: hardware, r
 | Nginx Proxy Manager | `http://________:81` | — | ________ | ________ |
 | Nextcloud | `http://________:8080` | `https://cloud.________` | ________ | ________ |
 | Immich | `http://________:2283` | `https://fotos.________` | ________ | ________ |
+| Navidrome | `http://________:4533` | `https://musica.________` | ________ | ________ |
 | Web(s) | `http://________:8081` | `https://blog.________` | — | — |
 | Code Server (opcional) | `http://________:8443` | — | `coder` | ________ |
 | Ollama + Open WebUI (opcional) | `http://________:8090` | — | ________ | ________ |
@@ -152,6 +155,7 @@ Plantilla para reunir en un solo lugar los datos de tu instalación: hardware, r
 | Disco de copias | `________` | UUID: `________` |
 | Punto de montaje | `________` | Ejemplo: `/mnt/backup` |
 | Repositorio restic | `________` | Ejemplo: `/mnt/backup/restic` |
+| Datos incluidos | `/srv/docker`, `/srv/www`, `/srv/musica` | Incluye la música de Navidrome |
 | Contraseña de restic (ubicación) | ________ | Fuera de la Pi |
 | Script de copia | `________` | Ejemplo: `/usr/local/bin/backup-nube.sh` |
 | Programación | `________` | Cron nocturno |
@@ -168,8 +172,9 @@ Plantilla para reunir en un solo lugar los datos de tu instalación: hardware, r
 - [ ] UFW activo. Reglas: ________
 - [ ] 2FA activo en Nextcloud. Fecha: ________
 - [ ] 2FA activo en Immich (si la versión lo permite). Fecha: ________
+- [ ] Navidrome con contraseña fuerte (no tiene 2FA). Fecha: ________
 - [ ] Solo 80, 443 y 51820 abiertos (y 3478 si hay Talk).
-- [ ] Paneles 81, 8080, 2283, 8081+ y 8443 no reenviados.
+- [ ] Paneles 81, 8080, 2283, 4533, 8081+ y 8443 no reenviados.
 - [ ] Secretos solo en el gestor de contraseñas.
 - [ ] Copias cifradas y restauración probada.
 - [ ] Última revisión de seguridad: ________
@@ -201,10 +206,11 @@ Plantilla para reunir en un solo lugar los datos de tu instalación: hardware, r
 - [ ] Crear la reserva DHCP (Fase 3.3).
 - [ ] Configurar el cron de DuckDNS (Fase 5.3).
 - [ ] Crear los Proxy Hosts (Fase 7.5).
-- [ ] Activar 2FA en Nextcloud e Immich (Fase 8.6 y 9).
-- [ ] Programar y probar las copias de seguridad (Fase 11).
-- [ ] Revisar el firewall y los puertos desde Internet (Fase 12).
-- [ ] Configurar el arranque automático tras un apagón (Fase 13).
+- [ ] Activar 2FA en Nextcloud e Immich (Fase 8.7 y 9).
+- [ ] Configurar Navidrome y subir música (Fase 10).
+- [ ] Programar y probar las copias de seguridad (Fase 12).
+- [ ] Revisar el firewall y los puertos desde Internet (Fase 13).
+- [ ] Configurar el arranque automático tras un apagón (Fase 14).
 - [ ] ________
 
 ## 12. Enlaces y contactos
@@ -218,5 +224,6 @@ Plantilla para reunir en un solo lugar los datos de tu instalación: hardware, r
 | Nginx Proxy Manager | https://nginxproxymanager.com |
 | Nextcloud | https://nextcloud.com |
 | Immich | https://immich.app |
+| Navidrome | https://www.navidrome.org |
 | restic | https://restic.net |
 | Gestor de contraseñas | ________ |
